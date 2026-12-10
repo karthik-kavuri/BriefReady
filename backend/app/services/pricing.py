@@ -1,0 +1,88 @@
+"""Feature-wise cost estimation hints.
+
+These are deterministic starting points that the user is expected to edit.
+They are explicitly *not* market prices.
+"""
+from __future__ import annotations
+
+BASE_PRICES_INR: dict[str, int] = {
+    "Website": 12_000,
+    "E-commerce store": 15_000,
+    "Mobile app": 25_000,
+    "Mobile support": 9_000,
+    "Product catalogue": 6_000,
+    "Checkout flow": 5_000,
+    "Online payments": 5_000,
+    "Payment provider": 5_000,
+    "Admin dashboard": 7_000,
+    "Google login": 2_000,
+    "User accounts": 4_000,
+    "Live order tracking": 8_000,
+    "Search": 3_000,
+    "Blog": 4_000,
+    "Contact form": 1_500,
+    "Booking system": 9_000,
+    "Notifications": 3_000,
+    "Analytics": 4_000,
+    "Live chat": 5_000,
+    "Subscriptions": 6_000,
+    "Inventory management": 7_000,
+    "Third-party API": 5_000,
+    "Portfolio": 8_000,
+    "Home page": 3_000,
+    "Landing page": 6_000,
+    "CRM": 12_000,
+    "SaaS platform": 20_000,
+}
+
+# Only the base build is treated as essential. Feature modules default to
+# optional so the optimiser has something meaningful to trade off; every entry
+# can be reclassified by the user.
+ESSENTIAL_BY_DEFAULT = {
+    "Website", "E-commerce store", "Mobile app", "SaaS platform",
+    "Portfolio", "Landing page", "Home page",
+}
+
+PRIORITY_BY_DEFAULT = {
+    "Online payments": 5,
+    "Booking system": 4,
+    "Checkout flow": 4,
+    "Product catalogue": 4,
+    "Admin dashboard": 4,
+    "Mobile support": 4,
+    "CRM": 4,
+    "Search": 3,
+    "Live order tracking": 3,
+    "Analytics": 3,
+    "Subscriptions": 3,
+    "Inventory management": 3,
+    "Notifications": 3,
+    "Third-party API": 3,
+    "Google login": 2,
+    "User accounts": 2,
+    "Blog": 2,
+    "Live chat": 2,
+    "Contact form": 2,
+}
+
+
+def hint_for(name: str) -> tuple[int, str]:
+    """Return (price_paise, reason). Unknown features get a neutral placeholder."""
+    if name in BASE_PRICES_INR:
+        price = BASE_PRICES_INR[name]
+        return price * 100, (
+            f"Starting estimate for {name.lower()}, based on typical freelance web work. "
+            "Edit this figure to match your own rates."
+        )
+    return 5_000 * 100, (
+        "Placeholder estimate because this feature is not in the standard price list. "
+        "Replace it with your own price."
+    )
+
+
+def is_optional(name: str) -> bool:
+    return name not in ESSENTIAL_BY_DEFAULT
+
+
+def default_priority(name: str) -> int:
+    return PRIORITY_BY_DEFAULT.get(name, 3)

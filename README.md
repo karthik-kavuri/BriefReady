@@ -1,0 +1,298 @@
+# BriefReady
+
+**Turn a vague client request into an evidence-backed, editable project brief.**
+
+BriefReady keeps the original message, separates what the client actually said from
+what is vague or missing, asks prioritised questions, tracks the reply, and turns the
+agreed facts into a brief, a deliverables checklist and a cost model. No login, no
+client portal, no keyword tricks: paste the text as it arrived.
+
+> Round 2 (The Build) submission — We Code Coders / TryHackingMe.
+> Solo project by Kavuri Karthik (Team Nexus).
+
+![BriefReady project overview](docs/briefready-overview.png)
+
+---
+
+## What works today
+
+### Mandatory workflow (implemented end to end)
+
+| Step | Behaviour |
+| --- | --- |
+| Paste request | The verbatim text is stored as an immutable request snapshot. Max 8,000 characters. |
+| Analyse | Each item is **Confirmed**, **Unclear** or **Missing**. Confirmed/unclear/excluded items keep an exact character-for-character quotation and source offsets. Missing decisions never carry a quote because nothing was said. |
+| Review evidence | Every quote is rendered next to the finding. Vague wording ("modern", "quickly"), conditionals ("might add") and negations ("do not need login") are classified, not guessed. |
+| Clarify | Prioritised questions (1–5) are generated from the actual findings, not a fixed script. Questions can be edited, reprioritised, hidden, deleted or copied. Copy all unanswered questions in one click. |
+| Paste reply | The full reply is stored in Response History. Answers are matched to open questions, and the matched quote is kept as evidence. |
+| Working brief | Budget, deadline, hosting, content ownership, payment provider and other answers become confirmed requirements. Unanswered decisions stay **To be confirmed**. |
+| Deliverables | A checklist with client-confirmed and proposed items. Ticking an item records delivery only; it never changes scope. |
+| Agree | The brief can be edited by hand, copied, approved and versioned. Approved versions are immutable snapshots with a note. |
+| Costs | Feature-level estimates in integer paise, essential/optional flags, editable prices, and a 0/1-knapsack recommendation under the client budget. Nothing is applied without approval. |
+
+### Three genuine innovations
+
+1. **Evidence-Locked Adaptive Clarification** — every confirmed or unclear claim is
+   bound to a verified substring of the source. The AI cannot introduce a finding
+   whose quote is not in the text. Negation/conditional/uncertain wording can only
+   downgrade a claim, never upgrade it. Missing decisions are feature-gated: a
+   payment-gateway question is only asked when payments were requested.
+2. **Version-Aware Scope Intelligence** — later messages are parsed into individual
+   add/remove proposals. Each proposal needs its own **Yes / No / Review later**
+   decision; nothing is auto-applied. Explicit deliverable lists ("deliverables should
+   include…") are treated as clarification, while an instruction to "Add X" still
+   requires a decision. Conflicting facts (e.g. budget ₹40,000 → ₹35,000) open a
+   conflict that must be resolved; the stored value is never silently overwritten.
+3. **0/1 Knapsack budget optimisation** — essential features are reserved first, then
+   optional features are selected to maximise priority value under the remaining
+   budget. The DP runs over the priority-value dimension with bitmask
+   reconstruction, deterministic tie-breaking (max value → min cost → fewest
+   features → alphabetical), and stable ordering. The result is a proposal with an
+   Apply button.
+
+---
+
+## Architecture
+
+```
+Browser
+  │  same-origin /api/*
+  ▼
+Next.js 15 (App Router, TypeScript, Tailwind)   :3000
+  │  server-side rewrite (BACKEND_URL)
+  ▼
+FastAPI + Pydantic + SQLAlchemy                 :8000
+  │
+  ├── deterministic rules engine (always available)
+  ├── Gemini structured output (optional accelerator)
+  ├── evidence gate + semantic gate
+  └── SQLite (WAL, foreign keys ON, Alembic migrations)
+```
+
+The frontend proxy keeps the anonymous `br_session` cookie first-party, so there is no
+cross-site CORS in the browser and no session token in local storage. The cookie is
+`HttpOnly`, `SameSite=Lax`, 180 days, and `Secure` when `COOKIE_SECURE=true`.
+
+**Why two services?** It keeps the Python extraction/validation core separate from the
+UI and makes the evidence guarantees testable without a browser. It is also the
+architecture promised in the Round 1 review.
+
+### Project layout
+
+```
+backend/
+  app/
+    main.py            FastAPI app, cookie/session wiring, migrations on startup
+    config.py          environment settings
+    db.py              engine, SQLite pragmas, Alembic bootstrap
+    models.py          10 SQLAlchemy tables
+    schemas.py         Pydantic request/response validation
+    serializers.py     API JSON contract
+    session.py         anonymous session cookie
+    ratelimit.py       in-process request limiting
+    routers/           projects, clarify, money, brief
+    services/
+      rules.py         deterministic extractor, lexicon, missing-decision library
+      evidence.py      quote validation, negation/conditional classification
+      ai.py            Gemini structured-output client
+      extraction.py    hybrid merge with evidence + semantic gates
+      questions.py     question generation and per-field dedupe
+      pricing.py       feature hints, essential/optional defaults
+      knapsack.py      0/1 knapsack optimiser
+      workspace.py     all state transitions, brief composition, conflicts
+  alembic/             migration 0001 (initial schema)
+  tests/               69 tests
+frontend/
+  app/                 dashboard, project list, project workspace
+  components/tabs/     overview, request, clarification, responses, costs, brief
+  components/ui/       hand-written shadcn-style primitives (Radix + CVA)
+  lib/api.ts           typed client for every endpoint
+  lib/types.ts         payload contract mirrored from serializers.py
+docs/                  evaluation, deployment, feature checklist, Round 2 report
+```
+
+---
+
+## Data model
+
+All money is stored as **integer paise** (`INR × 100`). Foreign keys cascade on delete.
+SQLite runs with `journal_mode=WAL` and `foreign_keys=ON`.
+
+| Table | Purpose |
+| --- | --- |
+| `sessions` | Anonymous browser session; no PII. |
+| `projects` | Name, status, client budget, analysis state, last model used. |
+| `request_snapshots` | Every verbatim request version. |
+| `requirements` | Confirmed/unclear/missing/excluded findings with quote offsets, origin and supersession status. |
+| `questions` | Prioritised clarification questions, answers, evidence quote and dismissal flag. |
+| `client_responses` | Full reply text with sequence number. |
+| `conflicts` | Old vs new values, both quotes, open/resolved state. |
+| `scope_changes` | Add/remove proposals, price impact, individual decision, applied flag. |
+| `pricing_features` | Feature estimates, essential/optional, included flag, reason, priority. |
+| `brief_versions` | Draft + immutable approved snapshots with edited-field markers. |
+| `deliverables` | Checklist items with client-confirmed/proposed origin and done flag. |
+
+Each project belongs to exactly one session. A foreign project returns **404**, not 403,
+so IDs cannot be enumerated.
+
+---
+
+## API
+
+Interactive docs: `http://127.0.0.1:8000/api/docs` · OpenAPI JSON: `/api/openapi.json`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Liveness, environment, whether AI is configured, model label. |
+| `GET` | `/api/projects` | List this session's projects (search `?q=`). |
+| `POST` | `/api/projects` | Create and analyse a project from `request_text`. |
+| `POST` | `/api/projects/sample` | Create the official sample scenario. |
+| `GET` | `/api/projects/{id}` | Full workspace payload. |
+| `PATCH` | `/api/projects/{id}` | Rename / set client name. |
+| `DELETE` | `/api/projects/{id}` | Delete the project and all children. |
+| `POST` | `/api/projects/{id}/request` | Replace the request and re-analyse (old snapshot preserved). |
+| `POST` | `/api/projects/{id}/reanalyze` | Re-run extraction on the current request. |
+| `POST` | `/api/projects/{id}/responses` | Store a client reply, match answers, open conflicts/scope changes. |
+| `POST` | `/api/projects/{id}/questions` | Add a manual question. |
+| `PATCH` | `/api/questions/{id}` | Edit text/priority/dismiss; material edits clear a stale answer. |
+| `DELETE` | `/api/questions/{id}` | Delete a question. |
+| `POST` | `/api/conflicts/{id}/resolve` | `keep_previous` or `accept_new` (leave open = `later`). |
+| `POST` | `/api/scope-changes/{id}/decision` | `yes`, `no`, `later`; applies only the approved change. |
+| `PUT` | `/api/projects/{id}/budget` | Set or clear the client budget (integer rupees). |
+| `POST` | `/api/projects/{id}/pricing` | Add a feature estimate. |
+| `PATCH` | `/api/pricing/{id}` | Edit price/name/included/essential. |
+| `POST` | `/api/projects/{id}/optimize` | Run the knapsack recommendation. |
+| `PATCH` | `/api/projects/{id}/brief` | Edit brief sections; marks them as manual edits. |
+| `POST` | `/api/projects/{id}/brief/refresh` | Rebuild the draft from current facts. |
+| `POST` | `/api/projects/{id}/brief/approve` | Freeze an immutable approved version. |
+| `GET` | `/api/projects/{id}/versions/{vid}` | Read a version snapshot. |
+| `GET` | `/api/projects/{id}/versions/{vid}/compare` | Diff a version against the current draft. |
+| `POST` | `/api/projects/{id}/versions/{vid}/restore` | Restore a version as the working draft. |
+| `POST` | `/api/projects/{id}/deliverables` | Add a checklist item. |
+| `PATCH` / `DELETE` | `/api/deliverables/{id}` | Tick or remove an item. |
+
+Errors are JSON `{ "detail": "..." }`. Validation errors are `422`; conflicts and
+illegal transitions are `409`; unknown or foreign resources are `404`.
+
+---
+
+## Run it locally
+
+### Backend
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # optional; defaults work for localhost
+uvicorn app.main:app --reload --port 8000
+```
+
+Alembic runs automatically at startup. Health check: <http://127.0.0.1:8000/api/health>.
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev                   # http://localhost:3000
+```
+
+Production:
+
+```bash
+npm run build
+npm run start
+```
+
+Set `BACKEND_URL` if the API is not on `http://127.0.0.1:8000`. The `/api` rewrite is in
+`frontend/next.config.mjs`.
+
+### AI configuration (optional)
+
+```bash
+GEMINI_API_KEY=...            # server-side only
+GEMINI_MODEL=gemini-3.6-flash # the exact model is recorded on each project
+```
+
+Without a key the app is fully usable: the deterministic engine produces the analysis
+and `/api/health` reports `"model": "rules-only"`. With a key, Gemini output is merged
+only if every returned quote passes the evidence gate and semantic gate. If the provider
+fails, the reply is still processed deterministically and the response payload reports
+`ai_status: "failed"` instead of pretending the AI worked.
+
+---
+
+## Tests
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest -q
+```
+
+**69 tests pass** (last run: 10 Dec 2026). Coverage includes:
+
+- full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
+- exact-quote offsets and fabricated-quote rejection;
+- negation, conditional, uncertainty and trailing-negation detection;
+- 12 unseen requests across different domains (invariant: every claim has an exact quote);
+- feature-gated missing decisions (no payments → no gateway question);
+- budget formats (`40,000`, `50k`, `1.2 lakh`, `2 crore`, `₹1,50,000`);
+- session isolation (foreign project → 404 for read, patch, delete, optimise);
+- immutable approved briefs and conflict-safe answer application.
+
+Frontend checks:
+
+```bash
+cd frontend
+npx tsc --noEmit
+npm run build
+```
+
+Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+
+---
+
+## Design decisions worth knowing
+
+- **Deterministic first.** The rules engine is the guaranteed path. AI only adds
+  findings that survive validation; it never decides a budget or applies a change.
+- **No invented facts.** Missing decisions have no quotation. Unclear ones quote the
+  exact vague wording. Confirmed claims are exact substrings; offsets make the
+  evidence clickable.
+- **Answers are facts, but conflicts are not resolved by guessing.** A matched answer
+  becomes a confirmed requirement only after conflict detection; if the field has an
+  open contradiction, the old fact is retained until the user chooses.
+- **Scope changes are individual.** Yes / No / Review later per proposal. Accepting one
+  never decides another.
+- **Approved versions are immutable.** Later client messages update the draft, not the
+  approved snapshot. Manual edits are flagged and block silent regeneration.
+- **Money is integer paise.** No floats in pricing, totals or the optimiser.
+- **No login.** Projects are tied to a browser cookie. The UI warns that clearing
+  browser data can make projects unrecoverable.
+- **404 for foreign projects.** Isolation is enforced server-side on every route.
+
+## Honest limitations
+
+- Projects are **browser-bound** (anonymous cookie). There is no account recovery.
+- The shipped preview runs on local SQLite. On an ephemeral host, the DB file (or a
+  managed Postgres URL) must be on persistent storage. See
+  [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+- The hybrid Gemini path is implemented and covered by validation tests, but this
+  environment had **no API key**, so it was not exercised against the live provider.
+  The app reports this truthfully rather than faking AI output.
+- Estimates are illustrative, editable starting points — not market quotes.
+- No client feedback sessions or 30-case labelled F1 benchmark were run for this
+  round. The test suite measures invariants (quote validity, gating, isolation), not
+  human-rated extraction accuracy.
+
+## AI use and contribution
+
+Product design, implementation, tests, migration, documentation and this README were
+written by Kavuri Karthik for the Round 2 build. An AI coding assistant was used inside
+the build environment for implementation support and review; all generated code was
+run, tested and reviewed before being kept. The runtime app uses Gemini only when an
+operator supplies a key, and every Gemini output is independently verified against the
+source text. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.

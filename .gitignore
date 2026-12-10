@@ -1,0 +1,28 @@
+# --- Python backend -------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Next.js frontend -----------------------------------------------------
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.env.local
+.env*.local
+
+# --- Tooling / OS ---------------------------------------------------------
+.DS_Store
+*.log
+playwright-report/
+test-results/

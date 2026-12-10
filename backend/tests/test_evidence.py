@@ -1,0 +1,56 @@
+from app.services.evidence import classify_modifier, is_trivial, validate_quote
+
+
+def test_exact_quote_offsets_are_recovered():
+    src = "Build a modern website quickly."
+    r = validate_quote(src, "modern website", 0)
+    assert r.ok and src[r.start:r.end] == "modern website"
+
+
+def test_fabricated_quote_is_rejected():
+    assert not validate_quote("Build a modern website.", "a beautiful dashboard").ok
+
+
+def test_whitespace_variant_still_matches():
+    src = "Build a modern   website."
+    r = validate_quote(src, "modern website")
+    assert r.ok and src[r.start:r.end].startswith("modern")
+
+
+def test_trivial_fragments_rejected():
+    assert is_trivial("the") and is_trivial("it")
+    assert not is_trivial("online payments")
+
+
+def test_negation_detected():
+    src = "We do not need Google login."
+    i = src.index("Google")
+    assert classify_modifier(src, i, src.index("login") + 5) == "negated"
+
+
+def test_negation_not_confused_by_quantity():
+    src = "No more than 5 pages are needed."
+    i = src.index("pages")
+    assert classify_modifier(src, i, i + 5) == "plain"
+
+
+def test_bare_no_negates_a_noun_phrase():
+    for src in (
+        "No online payments.",
+        "Build a shop with no online payments.",
+        "I'll write the copy. No online payments.",
+    ):
+        i = src.index("online payments")
+        assert classify_modifier(src, i, i + len("online payments")) == "negated"
+
+
+def test_conditional_detected():
+    src = "We might add payment integration later."
+    i = src.index("payment")
+    assert classify_modifier(src, i, i + 20) == "conditional"
+
+
+def test_trailing_negation_detected():
+    src = "The admin dashboard is not needed."
+    i = src.index("admin")
+    assert classify_modifier(src, i, i + 15) == "negated"

@@ -1,0 +1,189 @@
+"""Editable project brief, approved versions and the deliverables checklist."""
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import BriefVersion, Deliverable, Project
+from app.schemas import ApproveIn, BriefUpdate
+from app.serializers import brief_version, deliverable as ser_deliverable, workspace_payload
+from app.services import workspace
+from app.session import AnonSession, get_project, get_session
+from app.routers.deps import owned
+
+router = APIRouter(tags=["brief"])
+
+
+@router.post("/projects/{project_id}/brief/refresh")
+def refresh(
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    row = workspace.refresh_brief(db, project, force=True)
+    return brief_version(row)
+
+
+@router.patch("/projects/{project_id}/brief")
+def update_brief(
+    payload: BriefUpdate,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    row = workspace.working_brief(db, project)
+    if row.status == "approved":
+        raise HTTPException(status_code=409, detail="Approved versions are immutable")
+    merged = {**row.sections, **payload.sections}
+    row.content = json.dumps(merged, ensure_ascii=False)
+    edited = sorted(set(json.loads(row.edited_fields or "[]")) | set(payload.edited_fields or list(payload.sections.keys())))
+    row.edited_fields = json.dumps(edited)
+    row.stale = False
+    db.commit()
+    return brief_version(row)
+
+
+@router.post("/projects/{project_id}/brief/approve", status_code=201)
+def approve(
+    payload: ApproveIn,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    row = workspace.approve_brief(db, project, payload.note)
+    return {"version": brief_version(row), "project": workspace_payload(db, project)}
+
+
+@router.get("/projects/{project_id}/versions/{version_id}")
+def get_version(
+    version_id: str,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    row = db.get(BriefVersion, version_id)
+    if not row or row.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Version not found")
+    return brief_version(row)
+
+
+@router.get("/projects/{project_id}/versions/{version_id}/compare")
+def compare_version(
+    version_id: str,
+    against: str | None = None,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    target = db.get(BriefVersion, version_id)
+    if not target or target.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Version not found")
+    if against:
+        base = db.get(BriefVersion, against)
+        if not base or base.project_id != project.id:
+            raise HTTPException(status_code=404, detail="Comparison version not found")
+    else:
+        base = workspace.working_brief(db, project)
+    return {
+        "base": brief_version(base, full=False),
+        "target": brief_version(target, full=False),
+        "diff": _diff(base.sections, target.sections),
+    }
+
+
+@router.post("/projects/{project_id}/versions/{version_id}/restore")
+def restore_version(
+    version_id: str,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    target = db.get(BriefVersion, version_id)
+    if not target or target.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Version not found")
+    draft = workspace.working_brief(db, project)
+    draft.content = target.content
+    draft.edited_fields = json.dumps(sorted(target.sections.keys()))
+    draft.stale = False
+    db.commit()
+    return brief_version(draft)
+
+
+def _diff(base: dict, target: dict) -> dict:
+    def index(sections: dict) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for key in ("features", "confirmed_requirements"):
+            for item in sections.get(key, []) or []:
+                if isinstance(item, dict):
+                    out[f"{key}:{item.get('title')}"] = str(item.get("value") or item.get("evidence") or "")
+        for key in ("deliverables",):
+            for item in sections.get(key, []) or []:
+                if isinstance(item, dict):
+                    out[f"deliverable:{item.get('text')}"] = item.get("origin", "")
+        for key in ("budget", "deadline", "content_ownership", "acceptance_criteria", "definition_of_done"):
+            out[key] = str(sections.get(key, ""))
+        return out
+
+    a, b = index(base), index(target)
+    added = [k for k in b if k not in a]
+    removed = [k for k in a if k not in b]
+    changed = [
+        {"key": k, "from": a[k], "to": b[k]}
+        for k in a.keys() & b.keys() if str(a[k]).strip() != str(b[k]).strip()
+    ]
+    return {"added": added, "removed": removed, "changed": changed}
+
+
+# --------------------------------------------------------------------------
+# deliverables
+# --------------------------------------------------------------------------
+
+@router.post("/projects/{project_id}/deliverables", status_code=201)
+def add_deliverable(
+    payload: dict,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    text = str(payload.get("text", "")).strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Deliverable text is required")
+    row = Deliverable(
+        project_id=project.id,
+        text=text[:300],
+        origin="proposed",
+        done=False,
+    )
+    db.add(row)
+    db.commit()
+    workspace.refresh_brief(db, project)
+    return ser_deliverable(row)
+
+
+@router.patch("/deliverables/{deliverable_id}")
+def update_deliverable(
+    deliverable_id: str,
+    payload: dict,
+    session: AnonSession = Depends(get_session),
+    db: Session = Depends(get_db),
+):
+    row = owned(db, Deliverable, deliverable_id, session)
+    if "text" in payload:
+        text = str(payload["text"]).strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Deliverable text cannot be empty")
+        row.text = text[:300]
+    if "done" in payload:
+        # Completion is a delivery status, not a scope change.
+        row.done = bool(payload["done"])
+    db.commit()
+    return ser_deliverable(row)
+
+
+@router.delete("/deliverables/{deliverable_id}", status_code=204)
+def delete_deliverable(
+    deliverable_id: str,
+    session: AnonSession = Depends(get_session),
+    db: Session = Depends(get_db),
+):
+    row = owned(db, Deliverable, deliverable_id, session)
+    db.delete(row)
+    db.commit()
+    return None

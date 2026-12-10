@@ -1,0 +1,201 @@
+export type Category = "confirmed" | "unclear" | "missing" | "excluded";
+
+export interface Requirement {
+  id: string;
+  title: string;
+  field: string;
+  value: string;
+  category: Category;
+  quote: string;
+  quote_start: number;
+  quote_end: number;
+  explanation: string;
+  origin: string;
+  confidence: number;
+  status: string;
+}
+
+export interface Question {
+  id: string;
+  code: string;
+  text: string;
+  field: string;
+  priority: number;
+  status: "open" | "answered";
+  answer: string;
+  answer_quote: string;
+  answer_response_id: string | null;
+  answered_at: string | null;
+  dismissed: boolean;
+}
+
+export interface PricingFeature {
+  id: string;
+  name: string;
+  description: string;
+  reason: string;
+  price_paise: number;
+  price_inr: number;
+  essential: boolean;
+  priority: number;
+  included: boolean;
+  origin: string;
+}
+
+export interface Deliverable {
+  id: string;
+  text: string;
+  origin: "confirmed" | "proposed";
+  done: boolean;
+}
+
+export interface ClientResponse {
+  id: string;
+  seq: number;
+  text: string;
+  summary: string;
+  created_at: string;
+}
+
+export interface ScopeChange {
+  id: string;
+  feature_name: string;
+  change_type: "add" | "remove" | "modify";
+  previous_scope: string;
+  proposed_scope: string;
+  description: string;
+  quote: string;
+  price_impact_paise: number;
+  price_impact_label: string;
+  decision: "pending" | "yes" | "no" | "later";
+  applied: boolean;
+  response_id: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface Conflict {
+  id: string;
+  field: string;
+  previous_value: string;
+  new_value: string;
+  previous_quote: string;
+  new_quote: string;
+  status: "open" | "resolved" | "dismissed";
+  resolution: string;
+  resolved_value: string;
+  response_id: string | null;
+  created_at: string;
+}
+
+export interface BriefSections {
+  title?: string;
+  client?: string;
+  overview?: string;
+  objectives?: string[];
+  confirmed_requirements?: { title: string; value: string; evidence: string }[];
+  features?: { title: string; evidence: string }[];
+  deliverables?: { text: string; origin: string }[];
+  responsibilities?: { title: string; value: string }[];
+  content_ownership?: string;
+  budget?: string;
+  deadline?: string;
+  acceptance_criteria?: string;
+  definition_of_done?: string;
+  outstanding_decisions?: string[];
+  out_of_scope?: string[];
+  proposed_scope?: { feature: string; type: string; price_impact: string }[];
+  estimate?: { total: string; essential: string; optional: string };
+  [key: string]: unknown;
+}
+
+export interface BriefVersion {
+  id: string;
+  version_no: number;
+  status: "draft" | "approved";
+  stale: boolean;
+  approval_note: string;
+  approved_at: string | null;
+  edited_fields: string[];
+  created_at: string;
+  updated_at: string;
+  sections: BriefSections;
+}
+
+export interface ProjectStats {
+  confirmed_count: number;
+  unresolved_count: number;
+  answered_count: number;
+  conflicts_open: number;
+  scope_pending: number;
+  response_count: number;
+  estimated_total_paise: number | null;
+  approved_versions: number;
+  progress: number;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  client_name: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  budget_paise: number | null;
+  stats: ProjectStats;
+}
+
+export interface Totals {
+  essential_paise: number;
+  optional_paise: number;
+  total_paise: number;
+  all_features_paise: number;
+  budget_paise: number | null;
+  remaining_paise: number | null;
+  over_budget_paise: number | null;
+}
+
+export interface Project extends ProjectSummary {
+  request: { text: string; seq: number; created_at: string | null; versions: number };
+  analysis_state: string;
+  analysis_error: string;
+  analysis_model: string;
+  requirements: Requirement[];
+  questions: Question[];
+  pricing: PricingFeature[];
+  totals: Totals;
+  deliverables: Deliverable[];
+  responses: ClientResponse[];
+  scope_changes: ScopeChange[];
+  conflicts: Conflict[];
+  versions: BriefVersion[];
+  brief: BriefVersion | null;
+  has_requirement_rows: boolean;
+}
+
+export interface Diagnostic {
+  engine: string;
+  ai_status: string;
+  ai_detail: string;
+  ai_returned?: number;
+  ai_accepted?: number;
+  ai_rejected_quote?: number;
+  ai_downgraded?: number;
+  ai_duplicate?: number;
+}
+
+export interface OptimizeResult {
+  feasible: boolean;
+  selected: string[];
+  deferred: string[];
+  essential_total_paise: number;
+  selected_optional_total_paise: number;
+  optimized_total_paise: number;
+  remaining_paise: number;
+  savings_paise: number;
+  capacity_paise: number;
+  reason: string;
+  notes: string[];
+  dependency_adjustments: string[];
+  current_total_paise: number;
+}

@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 8 9 11;
+  --panel: 11 13 16;
+  --surface: 17 20 24;
+  --raised: 23 27 33;
+  --line: 32 37 44;
+  --line-strong: 46 53 63;
+  --ink: 236 239 243;
+  --muted: 148 158 170;
+  --faint: 108 118 130;
+  --accent: 122 226 168;
+  --accent-ink: 8 24 16;
+  --warn: 240 186 112;
+  --info: 145 168 213;
+  --danger: 244 124 124;
+
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { border-color: rgb(var(--line)); }
+
+html, body { height: 100%; }
+
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--ink));
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: rgb(var(--accent) / 0.25); }
+
+:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Scrollbars stay quiet so the interface reads as a product, not a browser. */
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--line-strong)) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-strong));
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.hairline { border-color: rgb(var(--line)); }
+.card-hover { transition: border-color 160ms ease, background-color 160ms ease; }
+.card-hover:hover { border-color: rgb(var(--line-strong)); }
+
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+input, textarea, button, select { font: inherit; }

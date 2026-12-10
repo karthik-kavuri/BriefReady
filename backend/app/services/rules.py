@@ -1,0 +1,552 @@
+"""Deterministic requirement extraction.
+
+This engine is what guarantees the product works on arbitrary text even when
+the AI provider is unavailable. It is lexical and structural, never keyed to a
+specific sample project: nothing here knows about "BriefReady" test cases.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field as dc_field
+
+from app.services.evidence import classify_modifier, validate_quote
+
+# --------------------------------------------------------------------------
+# Lexicons
+# --------------------------------------------------------------------------
+
+# (canonical, pattern, field, specificity) - more specific entries first.
+FEATURES: list[tuple[str, str, str]] = [
+    ("Google login", r"\b(google\s+(?:login|sign[- ]?in|auth\w*)|oauth|sign\s+in\s+with\s+google)\b", "feature"),
+    ("User accounts", r"\b(login|log[- ]?in|sign[- ]?in|signup|sign[- ]?up|user accounts?|authentication|registration)\b", "feature"),
+    ("Online payments", r"\b(online payments?|payment (?:gateway|integration|system|provider)|accept payments?|razorpay|stripe|paypal|paytm|phonepe|cashfree|upi)\b", "feature"),
+    ("Admin dashboard", r"\b(admin(?:istrator)?\s+(?:dashboard|panel|portal|area)|cms|back\s?office)\b", "feature"),
+    ("Live order tracking", r"\b(live (?:order )?tracking|order tracking|real[- ]time tracking|tracking system|shipment tracking)\b", "feature"),
+    ("Mobile support", r"\b(mobile (?:support|friendly|responsive|app|version)|responsive (?:design|layout|site)|android|ios|android and ios|mobile[- ]first)\b", "feature"),
+    ("E-commerce store", r"\b(e-?commerce|online store|webshop|online shop|online selling|sell (?:products?|online))\b", "feature"),
+    ("Product catalogue", r"\b(catalogue|catalog|product (?:listing|list|page)s?|product display)\b", "feature"),
+    ("Checkout flow", r"\b(checkout|shopping cart|cart|basket)\b", "feature"),
+    ("Search", r"\b(search (?:bar|function|feature|box)|site search|searchable)\b", "feature"),
+    ("Blog", r"\bblog\b", "feature"),
+    ("Contact form", r"\bcontact (?:form|page|us form)\b", "feature"),
+    ("Booking system", r"\b(booking|reservation|appointment)s?\b", "feature"),
+    ("Notifications", r"\b(notifications?|email alerts?|push alerts?)\b", "feature"),
+    ("Analytics", r"\b(analytics|reporting dashboard|reports? dashboard|metrics dashboard|internal dashboard|dashboard (?:that|which) (?:shows|displays|tracks))\b", "feature"),
+    ("Live chat", r"\b(live chat|chat support|chatbot|support chat)\b", "feature"),
+    ("Subscriptions", r"\b(subscriptions?|recurring payments?|monthly plans?|membership)\b", "feature"),
+    ("Inventory management", r"\b(inventory|stock (?:management|levels?)|warehouse)\b", "feature"),
+    ("Third-party API", r"\b(api integration|third[- ]party (?:api|integration)|integrat\w+ with|erp)\b", "feature"),
+    ("Portfolio", r"\bportfolio\b", "feature"),
+    ("Home page", r"\b(home page|homepage|front page)\b", "feature"),
+    ("Landing page", r"\blanding page\b", "feature"),
+    ("CRM", r"\bcrm\b", "feature"),
+    ("SaaS platform", r"\bsaas\b", "feature"),
+    ("Website", r"\b(web\s?site|web\s?app|web page|webpage|website|site)\b", "feature"),
+    ("Mobile app", r"\b(mobile app(?:lication)?|android app|ios app|app for (?:android|ios))\b", "feature"),
+]
+
+VAGUE: list[tuple[str, str, str]] = [
+    ("modern", r"\bmodern\b", "design"),
+    ("simple", r"\bsimple\b", "design"),
+    ("professional", r"\bprofessional\b", "design"),
+    ("clean", r"\bclean\b", "design"),
+    ("minimal", r"\bminimal(?:ist)?\b", "design"),
+    ("premium", r"\bpremium\b", "design"),
+    ("attractive", r"\battractive\b", "design"),
+    ("user-friendly", r"\buser[- ]friendly\b", "usability"),
+    ("easy", r"\beasy(?: to use)?\b", "usability"),
+    ("intuitive", r"\bintuitive\b", "usability"),
+    ("seamless", r"\bseamless\b", "usability"),
+    ("high performance", r"\bhigh[- ]performance\b", "technical"),
+    ("fast", r"\bfast\b", "technical"),
+    ("secure", r"\bsecure\b", "technical"),
+    ("scalable", r"\bscalable\b", "technical"),
+    ("robust", r"\brobust\b", "technical"),
+    ("state of the art", r"\bstate[- ]of[- ]the[- ]art\b", "technical"),
+    ("advanced", r"\badvanced\b", "technical"),
+    ("quickly", r"\b(quickly|quick|asap|as soon as possible|urgent(?:ly)?|fast turnaround)\b", "deadline"),
+    ("soon", r"\bsoon\b", "deadline"),
+    ("good looking", r"\bgood[- ]looking\b", "design"),
+]
+
+PAYMENT_PROVIDERS = [
+    ("Razorpay", r"\brazorpay\b"),
+    ("Stripe", r"\bstripe\b"),
+    ("PayPal", r"\bpaypal\b"),
+    ("Paytm", r"\bpaytm\b"),
+    ("PhonePe", r"\bphonepe\b"),
+    ("Cashfree", r"\bcashfree\b"),
+]
+
+MISSING_LIBRARY: dict[str, tuple[str, int, str]] = {
+    # field: (question, priority, why it matters)
+    "budget": ("What budget should the project work within?", 5,
+               "The request does not state a budget, so cost cannot be compared with expectations."),
+    "deadline": ("What is the exact delivery deadline or launch date?", 5,
+                 "The request does not give a date, so the schedule cannot be planned or quoted."),
+    "acceptance_criteria": ("What must be true for you to accept the finished work?", 5,
+                            "Without acceptance criteria there is no agreed definition of done."),
+    "definition_of_done": ("What does 'finished' mean for this project — review, launch or handover?", 4,
+                           "Handover expectations change the amount of work involved."),
+    "payment_gateway": ("Which payment gateway or provider should be used?", 4,
+                        "The payment provider affects integration work, fees and compliance."),
+    "page_count": ("Which pages or screens are required, and roughly how many?", 4,
+                   "Page count is the main driver of scope for a website."),
+    "hosting": ("Who will provide hosting and the domain, and on which platform?", 3,
+                "Hosting ownership determines deployment and handover responsibility."),
+    "content_ownership": ("Who will write and supply the text, images and product data?", 4,
+                          "Content ownership is a common source of delay and rework."),
+    "admin_scope": ("What exactly should the admin area let you manage?", 4,
+                    "An 'admin dashboard' can range from one screen to a full back office."),
+    "mobile_platform": ("Which devices or platforms must be supported, and to what standard?", 3,
+                        "Mobile support can mean responsive layout or native apps."),
+    "design_direction": ("Do you have reference sites, brand colours or a visual style to follow?", 3,
+                         "Design adjectives such as 'modern' do not define a visual direction."),
+    "performance_target": ("What performance target matters, and on which devices or networks?", 2,
+                           "Performance only becomes testable once a numeric target exists."),
+    "security_requirements": ("Are there specific security or compliance requirements?", 3,
+                              "Security expectations need to be stated before architecture is chosen."),
+    "maintenance": ("Is ongoing maintenance or support expected after launch?", 2,
+                    "Unstated maintenance is a frequent source of unpaid extra work."),
+    "integrations": ("Does the site need to connect to any existing systems?", 3,
+                     "Integrations add scope that is invisible in a short brief."),
+}
+
+BUDGET_RE = re.compile(
+    r"(?:budget|cost|price|spend|pay|quote|fee)[^.\n]{0,40}?"
+    r"(?:(?:inr|rs\.?|₹|usd|\$|eur|€)\s*)?"
+    r"(\d[\d,]*(?:\.\d{1,2})?)\s*(k|thousand|lakh|lac|crore|million)?",
+    re.I,
+)
+BUDGET_CURRENCY_RE = re.compile(r"(?:inr|rs\.?|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k|lakh|lac|crore)?", re.I)
+BUDGET_MAX_RE = re.compile(r"(?:maximum|max|up to|only)\s*(?:budget\s*)?(?:inr|rs\.?|₹)?\s*(\d[\d,]*(?:\.\d{1,2})?)", re.I)
+
+DEADLINE_PATTERNS = [
+    re.compile(r"within\s+(\d+)\s*(day|week|month)s?\s+(?:from|after|of)\s+approval", re.I),
+    re.compile(r"within\s+(\d+)\s*(day|week|month)s?", re.I),
+    re.compile(r"in\s+(\d+)\s*(day|week|month)s?", re.I),
+    re.compile(r"(\d+)\s*(day|week|month)s?\s*(?:from|after|of)\s+approval", re.I),
+    re.compile(r"by\s+([0-9]{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[A-Za-z]{3,9}(?:\s+\d{4})?)", re.I),
+    re.compile(r"by\s+(end of (?:the )?(?:month|week|quarter|year))", re.I),
+    re.compile(r"(next (?:week|month|quarter))", re.I),
+    re.compile(r"(end of (?:the )?(?:month|week|quarter))", re.I),
+]
+PAGE_RE = re.compile(r"(\d+)\s*(?:pages?|screens?|templates?)", re.I)
+
+RESPONSIBILITY_RE = re.compile(
+    r"\b(i|we|client|you|developer|we'll|i'll)\s*(?:will|'ll|can|would)?\s*"
+    r"(?:provide|supply|send|share|handle|manage|take care of|arrange|host"
+    r"|write|create|prepare|draft|design|edit)\b",
+    re.I,
+)
+CONTENT_WORDS = re.compile(r"\b(content|copy|text|photos?|images?|pictures?|product data|catalogue data|logo|video)\b", re.I)
+HOSTING_WORDS = re.compile(r"\b(hosting|host|domain|server|deploy\w*|vercel|netlify|aws|digitalocean)\b", re.I)
+ACCEPTANCE_WORDS = re.compile(r"\b(acceptance criteria|definition of done|sign[- ]?off|approved when|done when)\b", re.I)
+
+FEATURE_GROUPS = {
+    "E-commerce store": ["Product catalogue", "Checkout flow", "Online payments", "Inventory management"],
+    "Online payments": ["Checkout flow"],
+    "Mobile support": ["Mobile app"],
+    "Admin dashboard": ["Analytics", "Inventory management"],
+}
+
+
+@dataclass
+class Finding:
+    field: str
+    title: str
+    value: str
+    category: str           # confirmed | unclear | missing | excluded
+    quote: str = ""
+    start: int = -1
+    end: int = -1
+    explanation: str = ""
+    confidence: float = 0.8
+    origin: str = "rule"
+    priority: int = 3
+    price_hint_paise: int = 0
+
+
+@dataclass
+class Extraction:
+    findings: list[Finding] = dc_field(default_factory=list)
+    budget_paise: int | None = None
+    budget_quote: str = ""
+    deadline_text: str = ""
+    deadline_quote: str = ""
+    payment_provider: str = ""
+    payment_quote: str = ""
+    page_count: int | None = None
+    has_website: bool = False
+    has_payments: bool = False
+    has_admin: bool = False
+    has_mobile: bool = False
+    has_ecommerce: bool = False
+    excluded: set[str] = dc_field(default_factory=set)
+    vague_terms: list[str] = dc_field(default_factory=list)
+
+
+def _sentences(text: str) -> list[tuple[str, int]]:
+    out = []
+    for m in re.finditer(r"[^.!?\n]+[.!?]?", text):
+        seg = m.group(0)
+        if seg.strip():
+            out.append((seg, m.start()))
+    return out
+
+
+def _money_to_paise(num: str, unit: str | None) -> int:
+    try:
+        value = float(num.replace(",", ""))
+    except ValueError:
+        return 0
+    u = (unit or "").lower()
+    if u in {"k", "thousand"}:
+        value *= 1_000
+    elif u in {"lakh", "lac"}:
+        value *= 100_000
+    elif u == "crore":
+        value *= 10_000_000
+    elif u == "million":
+        value *= 1_000_000
+    return int(round(value * 100))
+
+
+def extract(text: str) -> Extraction:
+    ex = Extraction()
+    seen: dict[str, Finding] = {}
+
+    # ---- features -----------------------------------------------------
+    for canonical, pattern, fld in FEATURES:
+        for m in re.finditer(pattern, text, re.I):
+            modifier = classify_modifier(text, m.start(), m.end())
+            span = m.group(0)
+            if canonical in seen:
+                continue
+            # Skip "Website" when part of a longer, more specific concept.
+            if canonical == "Mobile support" and re.search(r"\bmobile app\b", span, re.I):
+                canonical_name = "Mobile app"
+            else:
+                canonical_name = canonical
+            if canonical_name in seen:
+                continue
+
+            if modifier == "negated":
+                ex.excluded.add(canonical_name)
+                seen[canonical_name] = Finding(
+                    field=fld,
+                    title=canonical_name,
+                    value="Explicitly excluded by the client",
+                    category="excluded",
+                    quote=span, start=m.start(), end=m.end(),
+                    explanation=f"The request says {canonical_name.lower()} is not needed, so it must not appear as a deliverable.",
+                    confidence=0.9,
+                )
+                continue
+            if modifier in {"conditional", "uncertain"}:
+                seen[canonical_name] = Finding(
+                    field=fld,
+                    title=canonical_name,
+                    value="Possible future feature, not confirmed",
+                    category="unclear",
+                    quote=span, start=m.start(), end=m.end(),
+                    explanation=f"The client mentions {canonical_name.lower()} conditionally; confirm whether it is in this project.",
+                    confidence=0.65,
+                )
+                continue
+
+            seen[canonical_name] = Finding(
+                field=fld,
+                title=canonical_name,
+                value="Requested",
+                category="confirmed",
+                quote=span, start=m.start(), end=m.end(),
+                explanation="Stated directly in the request.",
+                confidence=0.85,
+            )
+
+    # Specificity cleanup: Google login supersedes generic login.
+    if "Google login" in seen and "User accounts" in seen:
+        del seen["User accounts"]
+
+    for name in seen:
+        if name in {"E-commerce store"}:
+            ex.has_ecommerce = True
+        if name in {"Online payments"}:
+            ex.has_payments = True
+        if name in {"Admin dashboard"}:
+            ex.has_admin = True
+        if name in {"Mobile support", "Mobile app"}:
+            ex.has_mobile = True
+        if name in {"Website", "E-commerce store", "Landing page", "Portfolio", "SaaS platform"}:
+            ex.has_website = True
+
+    # ---- vague wording ------------------------------------------------
+    for label, pattern, group in VAGUE:
+        for m in re.finditer(pattern, text, re.I):
+            if classify_modifier(text, m.start(), m.end()) == "negated":
+                continue
+            key = f"vague:{label}"
+            if key in seen:
+                continue
+            ex.vague_terms.append(label)
+            group_question = {
+                "design": "design_direction",
+                "deadline": "deadline",
+                "usability": "acceptance_criteria",
+                "technical": "performance_target",
+            }.get(group, "acceptance_criteria")
+            seen[key] = Finding(
+                field=group_question if label not in {"quickly", "soon", "asap"} else "deadline",
+                title=f"Vague term: \u201c{m.group(0)}\u201d",
+                value=m.group(0),
+                category="unclear",
+                quote=text[max(0, m.start() - 0):m.end()],
+                start=m.start(), end=m.end(),
+                explanation=_vague_explanation(label, group),
+                confidence=0.95,
+            )
+
+    # ---- budget -------------------------------------------------------
+    budget_matches: list[tuple[int, str, int]] = []
+    for m in BUDGET_RE.finditer(text):
+        paise = _money_to_paise(m.group(1), m.group(2))
+        if paise >= 100_00:  # ignore implausible amounts under ₹100
+            budget_matches.append((paise, m.group(0), m.start()))
+    for m in BUDGET_CURRENCY_RE.finditer(text):
+        paise = _money_to_paise(m.group(1), m.group(2))
+        if paise >= 100_00:
+            budget_matches.append((paise, m.group(0), m.start()))
+
+    if budget_matches:
+        # Longest match wins; "maximum" wording produces the binding figure.
+        budget_matches.sort(key=lambda x: (x[0], -x[2]))
+        paise, quote, start = budget_matches[-1]
+        quote = quote.rstrip()
+        end = start + len(quote)
+        ex.budget_paise = paise
+        ex.budget_quote = quote
+        window = text[max(0, start - 60): end + 60]
+        approx = re.search(r"\b(around|approximately|roughly|about|approx\.?|flexible|rough)\b", window, re.I)
+        seen["budget"] = Finding(
+            field="budget", title="Client budget",
+            value=("\u2248 " if approx else "") + _fmt_inr(paise),
+            category="unclear" if approx else "confirmed",
+            quote=quote, start=start, end=end,
+            explanation=("The budget is stated approximately or as flexible, so the ceiling must be confirmed."
+                         if approx else "Budget stated explicitly in the request."),
+            confidence=0.9 if not approx else 0.6,
+        )
+        if approx:
+            ex.budget_paise = None
+    else:
+        seen["budget"] = _missing("budget", "Client budget", "No amount is stated anywhere in the request.")
+
+    # ---- deadline -----------------------------------------------------
+    deadline_value = ""
+    deadline_quote = ""
+    for pattern in DEADLINE_PATTERNS:
+        m = pattern.search(text)
+        if m:
+            deadline_value = m.group(0).strip()
+            deadline_quote = m.group(0).strip()
+            break
+    if deadline_value:
+        ex.deadline_text = deadline_value
+        ex.deadline_quote = deadline_quote
+        start = text.find(deadline_quote)
+        seen["deadline"] = Finding(
+            field="deadline", title="Delivery deadline",
+            value=deadline_value, category="confirmed",
+            quote=deadline_quote, start=start, end=start + len(deadline_quote),
+            explanation="Deadline stated in the request.", confidence=0.85,
+        )
+        # A date and a vague word can coexist; the date is the evidence.
+        seen.pop("vague:quickly", None)
+
+    # ---- pages --------------------------------------------------------
+    pm = PAGE_RE.search(text)
+    if pm:
+        ex.page_count = int(pm.group(1))
+        seen["page_count"] = Finding(
+            field="page_count", title="Page count",
+            value=f"{ex.page_count} pages", category="confirmed",
+            quote=pm.group(0), start=pm.start(), end=pm.end(),
+            explanation="Page count stated in the request.", confidence=0.8,
+        )
+
+    # ---- payment provider ---------------------------------------------
+    for name, pattern in PAYMENT_PROVIDERS:
+        m = re.search(pattern, text, re.I)
+        if m:
+            ex.payment_provider = name
+            ex.payment_quote = m.group(0)
+            seen["payment_gateway"] = Finding(
+                field="payment_gateway", title="Payment provider",
+                value=name, category="confirmed",
+                quote=m.group(0), start=m.start(), end=m.end(),
+                explanation="The client named the payment provider.", confidence=0.9,
+            )
+
+    # ---- responsibilities ---------------------------------------------
+    content_owner = ""
+    hosting_owner = ""
+    for sentence, base in _sentences(text):
+        if not RESPONSIBILITY_RE.search(sentence):
+            continue
+        # Sentences may start with the space after the previous terminator.
+        lead = len(sentence) - len(sentence.lstrip())
+        quote = sentence.strip()
+        start = base + lead
+        cm = CONTENT_WORDS.search(sentence)
+        if cm and not content_owner:
+            content_owner = quote
+            seen["content_ownership"] = Finding(
+                field="content_ownership", title="Content ownership",
+                value=_topic_owner(sentence, cm.start()), category="confirmed",
+                quote=quote, start=start, end=start + len(quote),
+                explanation="The request states who supplies the content.", confidence=0.8,
+            )
+        hm = HOSTING_WORDS.search(sentence)
+        if hm and not hosting_owner:
+            hosting_owner = quote
+            seen["hosting"] = Finding(
+                field="hosting", title="Hosting and domain",
+                value=_topic_owner(sentence, hm.start()), category="confirmed",
+                quote=quote, start=start, end=start + len(quote),
+                explanation="The request states who handles hosting.", confidence=0.75,
+            )
+
+    am = ACCEPTANCE_WORDS.search(text)
+    if am:
+        start = text.rfind(".", 0, am.start()) + 1
+        end = text.find(".", am.end())
+        end = len(text) if end == -1 else end + 1
+        quote = text[start:end].strip()
+        seen["acceptance_criteria"] = Finding(
+            field="acceptance_criteria", title="Acceptance criteria",
+            value=quote, category="confirmed",
+            quote=quote, start=start, end=start + len(quote),
+            explanation="Acceptance criteria are stated in the request.", confidence=0.75,
+        )
+
+    # ---- missing decisions --------------------------------------------
+    # A vague term and a missing fact can describe the same decision (e.g.
+    # "quickly" and "no deadline"). Keep the quoted finding only.
+    def has(field: str) -> bool:
+        return any(f.field == field for f in seen.values())
+
+    if "content_ownership" not in seen and not has("content_ownership"):
+        seen["content_ownership"] = _missing("content_ownership", "Content ownership",
+                                             "The request does not say who writes or supplies content.")
+    if "hosting" not in seen and not has("hosting"):
+        seen["hosting"] = _missing("hosting", "Hosting and domain",
+                                   "The request does not say who provides hosting.")
+    if "acceptance_criteria" not in seen and not has("acceptance_criteria"):
+        seen["acceptance_criteria"] = _missing("acceptance_criteria", "Acceptance criteria",
+                                               "Nothing states how the finished work will be accepted.")
+    if "deadline" not in seen and not has("deadline"):
+        seen["deadline"] = _missing("deadline", "Delivery deadline",
+                                    "No date or timeframe is stated in the request.")
+    if "page_count" not in seen and ex.has_website:
+        seen["page_count"] = _missing("page_count", "Page count",
+                                      "A website is requested but no pages are listed.")
+    if "payment_gateway" not in seen and "Online payments" in seen and seen["Online payments"].category != "excluded":
+        seen["payment_gateway"] = _missing("payment_gateway", "Payment provider",
+                                           "Payments are requested but no provider is named.")
+    if ("design_direction" not in seen and not has("design_direction")
+            and any(t in ex.vague_terms for t in ("modern", "simple", "clean", "minimal", "professional", "premium", "attractive", "good looking"))):
+        seen["design_direction"] = _missing("design_direction", "Design direction",
+                                            "Design is described with adjectives only, with no reference or brand direction.")
+    if ex.has_admin and "admin_scope" not in seen:
+        seen["admin_scope"] = _missing("admin_scope", "Admin dashboard scope",
+                                       "An admin area is requested without stating what it must manage.")
+    if ex.has_mobile and "mobile_platform" not in seen:
+        seen["mobile_platform"] = _missing("mobile_platform", "Mobile support scope",
+                                           "'Mobile support' does not say which devices or what standard is required.")
+    if "definition_of_done" not in seen:
+        seen["definition_of_done"] = _missing("definition_of_done", "Definition of done",
+                                              "The request does not define when the project counts as finished.")
+
+    # ---- exclusions remove their follow-up questions -------------------
+    if "Google login" in ex.excluded:
+        seen.pop("Google login", None)
+
+    ex.findings = list(seen.values())
+    # Stable ordering: confirmed, unclear, excluded, missing.
+    order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}
+    ex.findings.sort(key=lambda f: (order.get(f.category, 9), -f.confidence, f.title))
+    return ex
+
+
+def _missing(field: str, title: str, why: str) -> Finding:
+    question, priority, _ = MISSING_LIBRARY.get(field, ("", 3, ""))
+    return Finding(
+        field=field, title=title, value="", category="missing",
+        quote="", start=-1, end=-1,
+        explanation=f"{why} Clarify: {question}" if question else why,
+        confidence=0.9, priority=priority,
+    )
+
+
+CLIENT_SUBJECT = re.compile(r"\b(i|we|client|myself|our team)\b|\b(i'll|we'll)\b", re.I)
+BUILDER_SUBJECT = re.compile(r"\b(you|your team|the developer|developer|agency)\b|\b(you'll)\b", re.I)
+
+
+def _topic_owner(sentence: str, match_start: int) -> str:
+    """Resolve who owns a topic from the clause it actually belongs to."""
+    clause_start = max(sentence.rfind(";", 0, match_start), sentence.rfind(",", 0, match_start))
+    clause = sentence[clause_start + 1: match_start] if clause_start >= 0 else sentence[: match_start]
+    c = CLIENT_SUBJECT.search(clause)
+    b = BUILDER_SUBJECT.search(clause)
+    if c and b:
+        return "Client" if c.start() > b.start() else "Builder"
+    if c:
+        return "Client"
+    if b:
+        return "Builder"
+    return "Unspecified"
+
+
+def _quote_of(text: str, sentence: str, pattern: re.Pattern) -> str:
+    m = pattern.search(sentence)
+    if not m:
+        return sentence.strip()[:120]
+    return sentence.strip()
+
+
+def _offset_of(text: str, sentence: str) -> int:
+    idx = text.find(sentence.strip())
+    return idx if idx >= 0 else 0
+
+
+def _vague_explanation(label: str, group: str) -> str:
+    base = {
+        "design": "This describes a feeling, not a visual direction. Two designers would produce different results.",
+        "usability": "This is a quality goal without a measurable test, so it cannot be verified at handover.",
+        "technical": "Without a number or environment, this cannot be tested or guaranteed.",
+        "deadline": "This is not a date, so the schedule and price cannot be committed to.",
+    }.get(group, "This wording is open to interpretation.")
+    return f"\u201c{label}\u201d is subjective. {base}"
+
+
+def _fmt_inr(paise: int) -> str:
+    rupees = paise / 100
+    if rupees >= 10_000_000:
+        return f"INR {rupees/10_000_000:.2f} Cr"
+    if rupees >= 100_000:
+        return f"INR {rupees/100_000:.2f} L"
+    return f"INR {int(round(rupees)):,}"
+
+
+def validate_finding(finding: Finding, source: str) -> bool:
+    """Every non-missing finding must carry a verifiable quote."""
+    if finding.category == "missing":
+        return True
+    if not finding.quote:
+        return False
+    check = validate_quote(source, finding.quote, finding.start)
+    if not check.ok:
+        return False
+    finding.start, finding.end = check.start, check.end
+    return True

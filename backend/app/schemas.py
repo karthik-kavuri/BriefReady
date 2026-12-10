@@ -1,0 +1,140 @@
+"""Pydantic request/response contracts."""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.config import settings
+
+
+class AIItem(BaseModel):
+    """Structured output contract for the language model."""
+
+    title: str = Field(min_length=1, max_length=120)
+    field: str = Field(default="other", max_length=48)
+    category: str = "confirmed"
+    value: str = ""
+    quote: str = ""
+    explanation: str = ""
+
+    @field_validator("category")
+    @classmethod
+    def _cat(cls, v: str) -> str:
+        v = (v or "").strip().lower()
+        if v not in {"confirmed", "unclear", "excluded"}:
+            raise ValueError("invalid category")
+        return v
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(default="", max_length=200)
+    client_name: str = Field(default="", max_length=200)
+    request_text: str = Field(default="", max_length=settings.max_request_chars)
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    client_name: str | None = Field(default=None, max_length=200)
+    client_budget_inr: float | None = Field(default=None, ge=0, le=10_000_000)
+
+
+class RequestIn(BaseModel):
+    text: str = Field(min_length=1, max_length=settings.max_request_chars)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Request cannot be blank")
+        return v.strip()
+
+
+class ResponseIn(RequestIn):
+    pass
+
+
+class QuestionUpdate(BaseModel):
+    text: str | None = Field(default=None, max_length=600)
+    priority: int | None = Field(default=None, ge=1, le=5)
+    dismissed: bool | None = None
+    answer: str | None = Field(default=None, max_length=2000)
+
+
+class QuestionCreate(BaseModel):
+    text: str = Field(min_length=3, max_length=600)
+    field: str = Field(default="general", max_length=48)
+    priority: int = Field(default=3, ge=1, le=5)
+
+
+class RequirementUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    value: str | None = Field(default=None, max_length=2000)
+    category: str | None = None
+
+    @field_validator("category")
+    @classmethod
+    def _cat(cls, v):
+        if v is None:
+            return v
+        if v not in {"confirmed", "unclear", "missing", "excluded"}:
+            raise ValueError("invalid category")
+        return v
+
+
+class PricingCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    price_inr: float = Field(ge=0, le=10_000_000)
+    essential: bool = True
+    priority: int = Field(default=3, ge=1, le=5)
+    description: str = Field(default="", max_length=600)
+
+
+class PricingUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    price_inr: float | None = Field(default=None, ge=0, le=10_000_000)
+    essential: bool | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+    included: bool | None = None
+    description: str | None = Field(default=None, max_length=600)
+    reason: str | None = Field(default=None, max_length=600)
+
+
+class BudgetIn(BaseModel):
+    budget_inr: float | None = Field(default=None, ge=0, le=10_000_000)
+
+
+class BriefUpdate(BaseModel):
+    sections: dict
+    edited_fields: list[str] = Field(default_factory=list)
+
+
+class ApproveIn(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class ConflictResolveIn(BaseModel):
+    choice: str
+
+    @field_validator("choice")
+    @classmethod
+    def _choice(cls, v: str) -> str:
+        if v not in {"keep_previous", "accept_new", "later"}:
+            raise ValueError("choice must be keep_previous, accept_new or later")
+        return v
+
+
+class ScopeDecisionIn(BaseModel):
+    decision: str
+
+    @field_validator("decision")
+    @classmethod
+    def _d(cls, v: str) -> str:
+        if v not in {"yes", "no", "later"}:
+            raise ValueError("decision must be yes, no or later")
+        return v
+
+
+class SQLSearch(BaseModel):
+    q: str = Field(default="", max_length=200)

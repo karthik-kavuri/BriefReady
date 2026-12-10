@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>BriefReady — Round 2 Review</title>
+<style>
+  :root {
+    --bg: #0a0e0d;
+    --panel: #111715;
+    --line: #26312d;
+    --ink: #eef4f0;
+    --muted: #a9b7b1;
+    --faint: #74837d;
+    --accent: #b8f5c9;
+    --accent-ink: #0c1a10;
+    --warn: #ffd28a;
+    --danger: #ff9d9d;
+  }
+  * { box-sizing: border-box; }
+  @page { size: A4; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.5;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    padding: 17mm 17mm 14mm;
+    margin: 0 auto;
+    background: var(--bg);
+    position: relative;
+    page-break-after: always;
+    overflow: hidden;
+  }
+  .page:last-child { page-break-after: auto; }
+  .serif { font-family: Georgia, "Times New Roman", serif; font-weight: 400; }
+  .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .eyebrow {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 7.5pt;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .kicker { color: var(--faint); font-size: 9pt; }
+  h1, h2, h3 { margin: 0; font-weight: 400; }
+  h1 { font-family: Georgia, serif; font-size: 34pt; line-height: 1.05; letter-spacing: -0.02em; }
+  h2 { font-family: Georgia, serif; font-size: 22pt; line-height: 1.1; letter-spacing: -0.01em; }
+  h3 { font-size: 11pt; font-weight: 600; }
+  p { margin: 0 0 7pt; color: var(--muted); }
+  strong { color: var(--ink); font-weight: 600; }
+  .accent { color: var(--accent); }
+  .warn { color: var(--warn); }
+  .danger { color: var(--danger); }
+  .rule { height: 1px; background: var(--line); margin: 6mm 0; }
+  .row { display: flex; gap: 5mm; }
+  .col { flex: 1; min-width: 0; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 3mm;
+    padding: 5mm;
+  }
+  .card.tight { padding: 4mm; }
+  .metric { font-family: Georgia, serif; font-size: 25pt; line-height: 1; color: var(--ink); }
+  .metric.small { font-size: 18pt; }
+  .label {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 7pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint);
+  }
+  .badge {
+    display: inline-block;
+    font-family: "SFMono-Regular", Menlo, Console, monospace;
+    font-size: 7pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid var(--line);
+    border-radius: 2mm;
+    padding: 1.2mm 2mm;
+    color: var(--muted);
+  }
+  .badge.ok { border-color: rgba(184,245,201,.35); color: var(--accent); background: rgba(184,245,201,.06); }
+  .badge.warn { border-color: rgba(255,210,138,.3); color: var(--warn); background: rgba(255,210,138,.06); }
+  .badge.danger { border-color: rgba(255,157,157,.3); color: var(--danger); background: rgba(255,157,157,.06); }
+  ul { margin: 2mm 0 0; padding-left: 4.5mm; }
+  li { margin: 0 0 2.2mm; color: var(--muted); }
+  li::marker { color: var(--accent); }
+  .foot {
+    position: absolute;
+    left: 17mm; right: 17mm; bottom: 7mm;
+    display: flex; justify-content: space-between;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 6.8pt; letter-spacing: 0.1em; text-transform: uppercase;
+    color: #57635e;
+  }
+  .cover-mark {
+    display: inline-flex; align-items: center; gap: 3mm;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 8pt; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted);
+  }
+  .mark-box { width: 8mm; height: 8mm; border: 1px solid var(--accent); border-radius: 2mm; display: grid; place-items: center; color: var(--accent); font-size: 11pt; }
+  .quote {
+    border-left: 2px solid var(--accent);
+    padding-left: 4mm;
+    color: var(--ink);
+    font-family: Georgia, serif;
+    font-size: 12pt;
+    line-height: 1.45;
+  }
+  .quote small { display: block; margin-top: 2mm; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 7pt; color: var(--faint); letter-spacing: .08em; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  th {
+    text-align: left; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 6.8pt; letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
+    border-bottom: 1px solid var(--line); padding: 2mm 2mm 2mm 0;
+  }
+  td { padding: 2mm 2mm 2mm 0; border-bottom: 1px solid rgba(38,49,45,.7); color: var(--muted); vertical-align: top; }
+  td strong { color: var(--ink); }
+  .flow { display: flex; align-items: stretch; gap: 2mm; }
+  .flow .step { flex: 1; border: 1px solid var(--line); border-radius: 2mm; padding: 3mm; background: var(--panel); }
+  .flow .num { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 7pt; color: var(--accent); }
+  .flow .name { margin-top: 1.5mm; font-size: 9pt; color: var(--ink); }
+  .flow .desc { margin-top: 1mm; font-size: 7.6pt; color: var(--faint); line-height: 1.35; }
+  .shot { width: 100%; max-height: 142mm; object-fit: cover; object-position: top center; border: 1px solid var(--line); border-radius: 2.5mm; display: block; }
+  .caption { margin-top: 2mm; font-size: 7pt; color: var(--faint); }
+  .split { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 6mm; align-items: start; }
+  .arch {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 8.2pt; line-height: 1.55; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 3mm; padding: 5mm;
+    white-space: pre;
+  }
+  .timeline { border-left: 1px solid var(--line); padding-left: 5mm; }
+  .titem { position: relative; margin-bottom: 4mm; }
+  .titem::before { content: ""; position: absolute; left: -6.2mm; top: 1.6mm; width: 2.2mm; height: 2.2mm; border-radius: 50%; background: var(--accent); }
+  .small { font-size: 8pt; line-height: 1.45; }
+  .tight p { margin-bottom: 4pt; }
+  .nobreak { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<!-- 01 COVER -->
+<section class="page">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+    <div class="cover-mark"><span class="mark-box serif">B</span><span>BriefReady</span></div>
+    <div class="mono" style="font-size:7pt; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); text-align:right;">
+      We Code Coders · Round 2<br/>Solo / Team Nexus
+    </div>
+  </div>
+
+  <div style="margin-top: 46mm;">
+    <div class="eyebrow">Round 2 · The Build</div>
+    <h1 style="margin-top:6mm;">From a vague request<br/>to an agreed brief.</h1>
+    <p style="font-family:Georgia,serif; font-size:15pt; line-height:1.5; color:var(--muted); margin-top:8mm; max-width:150mm;">
+      An evidence-locked workspace that separates what the client said from what is
+      vague or missing — then turns the answers into a brief, a checklist and a
+      budget-aware scope.
+    </p>
+  </div>
+
+  <div class="grid-3" style="margin-top: 26mm;">
+    <div class="card tight">
+      <div class="label">Build status</div>
+      <div style="font-size:13pt; margin-top:2mm; color:var(--ink);">Working locally</div>
+      <p class="small" style="margin-top:2mm;">Both services verified. Production build clean.</p>
+    </div>
+    <div class="card tight">
+      <div class="label">Automated tests</div>
+      <div class="metric">69</div>
+      <p class="small" style="margin-top:1mm;">passing, 10 Dec 2026</p>
+    </div>
+    <div class="card tight">
+      <div class="label">Exact-quote validity</div>
+      <div class="metric">28/28</div>
+      <p class="small" style="margin-top:1mm;">unseen-domain claims</p>
+    </div>
+  </div>
+
+  <div style="position:absolute; left:17mm; right:17mm; bottom:34mm;">
+    <div class="quote">
+      “Build a modern e-commerce website with online payments, a simple admin dashboard
+      and mobile support. I need it quickly.”
+      <small>Official Round 2 scenario · stored verbatim</small>
+    </div>
+  </div>
+
+  <div class="foot"><span>BriefReady / Round 2</span><span>Kavuri Karthik · 10 Dec 2026</span></div>
+</section>
+
+<!-- 02 SHIPPED -->
+<section class="page">
+  <div class="eyebrow">01 / Core workflow</div>
+  <h2 style="margin-top:3mm;">The mandatory loop is implemented end to end.</h2>
+  <p style="max-width:160mm; margin-top:4mm;">
+    Paste a client message exactly as it arrived. Every finding keeps the wording that
+    supports it; missing decisions have no quote because nothing was said. Answers are
+    pasted back into the same project and become working facts.
+  </p>
+
+  <div class="flow" style="margin-top:7mm;">
+    <div class="step"><div class="num">01</div><div class="name">Paste</div><div class="desc">Verbatim snapshot; 8,000 char cap.</div></div>
+    <div class="step"><div class="num">02</div><div class="name">Review</div><div class="desc">Confirmed / Unclear / Missing with offsets.</div></div>
+    <div class="step"><div class="num">03</div><div class="name">Clarify</div><div class="desc">Prioritised questions; copy all unanswered.</div></div>
+    <div class="step"><div class="num">04</div><div class="name">Reply</div><div class="desc">Answers matched with evidence; conflicts held.</div></div>
+    <div class="step"><div class="num">05</div><div class="name">Agree</div><div class="desc">Editable brief, checklist, versions.</div></div>
+  </div>
+
+  <img src="briefready-overview.png" alt="BriefReady project overview" class="shot" style="margin-top:8mm;" />
+  <div class="caption">Real screenshot of the local build: 5 confirmed, 3 unclear, 9 missing; no client reply yet.</div>
+
+  <div class="grid-3" style="margin-top:7mm;">
+    <div class="card tight"><div class="label">Evidence</div><p class="small" style="margin-top:1.5mm;">Confirmed and unclear items must be exact substrings. Missing items never carry a quote.</p></div>
+    <div class="card tight"><div class="label">Clarification</div><p class="small" style="margin-top:1.5mm;">Questions come from findings, not a fixed script. Edit, reprioritise, hide, delete, copy.</p></div>
+    <div class="card tight"><div class="label">Agreement</div><p class="small" style="margin-top:1.5mm;">Manual edits are marked. Approved versions are immutable; later replies touch the draft only.</p></div>
+  </div>
+
+  <div class="foot"><span>01 / Core workflow</span><span>BriefReady</span></div>
+</section>
+
+<!-- 03 EVIDENCE -->
+<section class="page">
+  <div class="eyebrow">02 / Evidence discipline</div>
+  <h2 style="margin-top:3mm;">The AI cannot invent a requirement.</h2>
+  <p style="max-width:165mm; margin-top:4mm;">
+    Gemini is an accelerator, never an authority. Every returned item passes two gates
+    before storage: the quote must exist character-for-character in the request, and the
+    surrounding wording may only downgrade the claim — never upgrade it.
+  </p>
+
+  <div class="split" style="margin-top:8mm;">
+    <div>
+      <div class="card tight nobreak">
+        <div class="label">Gate 1 · evidence</div>
+        <p class="small" style="margin-top:2mm;">Exact substring + recovered source offsets. Smart quotes, whitespace variants and typography are normalised for matching, then real offsets are recovered.</p>
+      </div>
+      <div class="card tight nobreak" style="margin-top:4mm;">
+        <div class="label">Gate 2 · meaning</div>
+        <p class="small" style="margin-top:2mm;">Sentence-scoped negation and conditionals. “No online payments”, “do not need login”, “might add later” cannot become confirmed deliverables.</p>
+      </div>
+      <div class="card tight nobreak" style="margin-top:4mm;">
+        <div class="label">Fallback · always available</div>
+        <p class="small" style="margin-top:2mm;">No key or provider failure → deterministic extraction completes the request and reports <span class="mono">ai_status: failed</span>.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="label">Measured on 12 unseen requests</div>
+        <table style="margin-top:3mm;">
+          <tr><td><strong>Evidence-bearing claims</strong></td><td style="text-align:right;">28</td></tr>
+          <tr><td><strong>Exact quote + correct offsets</strong></td><td style="text-align:right;" class="accent">28 / 28</td></tr>
+          <tr><td><strong>Fabricated quotes</strong></td><td style="text-align:right;">0</td></tr>
+          <tr><td><strong>Missing decisions derived</strong></td><td style="text-align:right;">76</td></tr>
+          <tr><td><strong>Expl. exclusion caught</strong></td><td style="text-align:right;">1 / 1</td></tr>
+          <tr><td><strong>Median rules time</strong></td><td style="text-align:right;">0.1 ms</td></tr>
+        </table>
+      </div>
+      <div class="card tight" style="margin-top:4mm;">
+        <div class="label">Question gating</div>
+        <p class="small" style="margin-top:2mm;">Missing decisions are feature-gated: no payments requested → no gateway question; no admin area → no admin-scope question. Deadline and design questions prefer the client's own wording when it exists.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="quote" style="margin-top:10mm;">
+    “I need a portfolio website with a blog. I'll write all the copy myself. No online payments.”
+    <small>Result: Online payments → excluded · Content ownership → Client · quote offsets verified</small>
+  </div>
+
+  <div class="grid-3" style="margin-top:10mm;">
+    <div class="card tight"><div class="label">Confirmed</div><p class="small" style="margin-top:1.5mm;">Stated plainly; quote required.</p></div>
+    <div class="card tight"><div class="label">Unclear</div><p class="small" style="margin-top:1.5mm;">Present but vague/conditional; quote required.</p></div>
+    <div class="card tight"><div class="label">Missing</div><p class="small" style="margin-top:1.5mm;">Never addressed; no quote by design.</p></div>
+  </div>
+
+  <div class="foot"><span>02 / Evidence discipline</span><span>BriefReady</span></div>
+</section>
+
+<!-- 04 SCOPE -->
+<section class="page">
+  <div class="eyebrow">03 / Scope intelligence</div>
+  <h2 style="margin-top:3mm;">Every change is a separate decision.</h2>
+  <p style="max-width:165mm; margin-top:4mm;">
+    A later client message can add, remove or contradict. Nothing is applied in bulk and
+    nothing is silently overwritten. Each proposal shows current scope, proposed scope,
+    the price impact and the exact quotation behind it.
+  </p>
+
+  <table style="margin-top:8mm;">
+    <tr><th style="width:30%">Proposal</th><th style="width:22%">Impact</th><th style="width:20%">Decision</th><th>Result</th></tr>
+    <tr><td><strong>Google login</strong></td><td class="accent">+ ₹2,000</td><td><span class="badge ok">Yes</span></td><td>Added to scope, pricing and deliverables.</td></tr>
+    <tr><td><strong>Live order tracking</strong></td><td class="warn">+ ₹8,000</td><td><span class="badge">Review later</span></td><td>Stays pending; working scope unchanged.</td></tr>
+    <tr><td><strong>Admin dashboard</strong></td><td class="danger">− ₹7,000</td><td><span class="badge danger">No</span></td><td>Retained in scope; removal rejected.</td></tr>
+  </table>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div class="card">
+      <div class="label">Conflict · never automatic</div>
+      <p class="small" style="margin-top:2mm;">Budget ₹40,000 → ₹35,000 in a later message.</p>
+      <div style="display:flex; gap:3mm; margin-top:3mm;">
+        <div style="flex:1; border:1px solid var(--line); border-radius:2mm; padding:3mm;">
+          <div class="label">Previous</div>
+          <div class="mono" style="margin-top:1.5mm; color:var(--ink);">INR 40,000</div>
+          <div class="small" style="color:var(--faint);">“budget is INR 40,000”</div>
+        </div>
+        <div style="flex:1; border:1px solid rgba(255,210,138,.3); border-radius:2mm; padding:3mm; background:rgba(255,210,138,.05);">
+          <div class="label warn">New message</div>
+          <div class="mono" style="margin-top:1.5mm; color:var(--ink);">INR 35,000</div>
+          <div class="small" style="color:var(--faint);">“maximum budget is INR 35,000”</div>
+        </div>
+      </div>
+      <p class="small" style="margin-top:3mm;">Stored budget stays ₹40,000 until the user picks Keep previous or Accept new. The conflict links to the response that caused it.</p>
+    </div>
+
+    <div class="card">
+      <div class="label">Version-aware, not version-blind</div>
+      <ul class="small" style="margin-top:2mm;">
+        <li>Explicit deliverable lists are clarification, not a scope proposal.</li>
+        <li>An instruction to “Add X” still needs a Yes / No / Review later.</li>
+        <li>Accepting a removal retires the question that capability created.</li>
+        <li>Answers become confirmed requirements only after conflict detection.</li>
+        <li>Approved brief snapshots are never rewritten by later messages.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card tight" style="margin-top:8mm;">
+    <div class="label">Response history</div>
+    <p class="small" style="margin-top:2mm;">The full reply is stored separately from the request and from brief versions. Answers, conflicts and scope decisions link back to the exact response ID that produced them — not a timestamp guess.</p>
+  </div>
+
+  <div class="foot"><span>03 / Scope intelligence</span><span>BriefReady</span></div>
+</section>
+
+<!-- 05 KNAPSACK -->
+<section class="page">
+  <div class="eyebrow">04 / Budget optimisation</div>
+  <h2 style="margin-top:3mm;">Reserve the essentials. Maximise priority.</h2>
+  <p style="max-width:165mm; margin-top:4mm;">
+    The optimiser is a real 0/1 knapsack, not a greedy sort. Essential features are
+    reserved first; optional features are selected by priority value under the remaining
+    budget, with deterministic tie-breaking. The result is a proposal — Apply is explicit.
+  </p>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div class="card">
+      <div class="label">Input · after conflict resolved</div>
+      <table style="margin-top:3mm;">
+        <tr><th>Feature</th><th>Type</th><th style="text-align:right">Price</th><th style="text-align:right">Priority</th></tr>
+        <tr><td>Website</td><td>Essential</td><td style="text-align:right">₹12,000</td><td style="text-align:right">—</td></tr>
+        <tr><td>E-commerce store</td><td>Essential</td><td style="text-align:right">₹15,000</td><td style="text-align:right">—</td></tr>
+        <tr><td>Online payments</td><td>Optional</td><td style="text-align:right">₹5,000</td><td style="text-align:right">4</td></tr>
+        <tr><td>Admin dashboard</td><td>Optional</td><td style="text-align:right">₹7,000</td><td style="text-align:right">3</td></tr>
+        <tr><td>Mobile support</td><td>Optional</td><td style="text-align:right">₹9,000</td><td style="text-align:right">4</td></tr>
+        <tr><td>Google login</td><td>Optional</td><td style="text-align:right">₹2,000</td><td style="text-align:right">3</td></tr>
+      </table>
+      <div class="rule" style="margin:4mm 0;"></div>
+      <div class="row">
+        <div class="col"><div class="label">Budget</div><div class="metric small">₹35,000</div></div>
+        <div class="col"><div class="label">Essential</div><div class="metric small">₹27,000</div></div>
+        <div class="col"><div class="label">Capacity</div><div class="metric small">₹8,000</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">Recommendation</div>
+      <p class="small" style="margin-top:2mm;">Keep all essential features and select <strong>Online payments + Google login</strong>. Total ₹34,000 of ₹35,000; ₹1,000 left. Defer Admin dashboard and Mobile support.</p>
+      <div class="grid-3" style="margin-top:4mm;">
+        <div><div class="label">Optimised</div><div class="metric small">₹34,000</div></div>
+        <div><div class="label">Savings</div><div class="metric small accent">₹16,000</div></div>
+        <div><div class="label">Left</div><div class="metric small">₹1,000</div></div>
+      </div>
+      <div class="rule" style="margin:4mm 0;"></div>
+      <div class="label">Selected</div>
+      <div style="margin-top:2mm;"><span class="badge ok">Online payments</span> <span class="badge ok">Google login</span></div>
+      <div class="label" style="margin-top:4mm;">Deferred</div>
+      <div style="margin-top:2mm;"><span class="badge">Admin dashboard</span> <span class="badge">Mobile support</span></div>
+      <p class="small" style="margin-top:4mm;">Deterministic tie-break: max value → min cost → fewest features → alphabetical. Optional items are sorted by name before the DP so input order cannot change the answer.</p>
+    </div>
+  </div>
+
+  <div class="grid-3" style="margin-top:8mm;">
+    <div class="card tight"><div class="label">0/1, not fractional</div><p class="small" style="margin-top:1.5mm;">A feature is selected whole or not at all.</p></div>
+    <div class="card tight"><div class="label">Integer paise</div><p class="small" style="margin-top:1.5mm;">No float rounding anywhere in pricing or totals.</p></div>
+    <div class="card tight"><div class="label">Human approval</div><p class="small" style="margin-top:1.5mm;">Apply only changes included/excluded flags. Confirmed requirements are untouched.</p></div>
+  </div>
+
+  <div class="foot"><span>04 / Budget optimisation</span><span>BriefReady</span></div>
+</section>
+
+<!-- 06 BRIEF -->
+<section class="page">
+  <div class="eyebrow">05 / The artefact</div>
+  <h2 style="margin-top:3mm;">The brief is editable; the agreement is not.</h2>
+  <p style="max-width:165mm; margin-top:4mm;">
+    The draft is composed from current facts and can be edited by hand. Manual edits are
+    marked so regeneration never overwrites them silently. Recording approval freezes an
+    immutable snapshot with a note.
+  </p>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div class="card">
+      <div class="label">Draft brief · sections</div>
+      <ul class="small" style="margin-top:2mm;">
+        <li>Overview, client and status</li>
+        <li>Deadline · budget · content ownership</li>
+        <li>Acceptance criteria · definition of done</li>
+        <li>Confirmed requirements with evidence</li>
+        <li>Features in scope</li>
+        <li>Deliverables checklist (confirmed vs proposed)</li>
+        <li>Outstanding decisions</li>
+        <li>Proposed, not agreed scope</li>
+        <li>Explicitly out of scope</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="label">Version behaviour</div>
+      <table style="margin-top:3mm;">
+        <tr><td><strong>v1 draft</strong></td><td>Rebuilt as facts change.</td></tr>
+        <tr><td><strong>Approved vN</strong></td><td>Immutable snapshot + approval note.</td></tr>
+        <tr><td><strong>Compare</strong></td><td>Added / removed / changed vs current draft.</td></tr>
+        <tr><td><strong>Restore</strong></td><td>Restores a version as the working draft.</td></tr>
+        <tr><td><strong>Stale draft</strong></td><td>Manual edits block silent regeneration; user can rebuild or keep.</td></tr>
+      </table>
+      <p class="small" style="margin-top:4mm;">Checklist ticks record delivery only. They never change the agreed scope.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:8mm;">
+    <div class="label">After reply 1 · what actually changed</div>
+    <table style="margin-top:3mm;">
+      <tr><th>Field</th><th>Before</th><th>After</th><th>Evidence</th></tr>
+      <tr><td><strong>Budget</strong></td><td>To be confirmed</td><td class="accent">INR 40,000</td><td>“The budget is INR 40,000”</td></tr>
+      <tr><td><strong>Deadline</strong></td><td>“quickly” (unclear)</td><td class="accent">within 30 days from approval</td><td>“within 30 days from approval”</td></tr>
+      <tr><td><strong>Payment provider</strong></td><td>Missing</td><td class="accent">Razorpay</td><td>“Use Razorpay for payments”</td></tr>
+      <tr><td><strong>Hosting</strong></td><td>Missing</td><td class="accent">Client</td><td>“I will provide … hosting”</td></tr>
+      <tr><td><strong>Content</strong></td><td>Missing</td><td class="accent">Client</td><td>“I will provide product photos”</td></tr>
+    </table>
+  </div>
+
+  <p class="small" style="margin-top:6mm;">Unanswered decisions remain visible as “To be confirmed” and in Outstanding decisions. Nothing is implied to fill a gap.</p>
+
+  <div class="foot"><span>05 / The artefact</span><span>BriefReady</span></div>
+</section>
+
+<!-- 07 ARCHITECTURE -->
+<section class="page">
+  <div class="eyebrow">06 / Architecture &amp; reliability</div>
+  <h2 style="margin-top:3mm;">Two services, one first-party origin.</h2>
+  <p style="max-width:165mm; margin-top:4mm;">
+    The Next.js rewrite proxies <span class="mono">/api/*</span> to FastAPI server-side.
+    The anonymous session cookie stays first-party, so there is no browser CORS and no
+    token in local storage. Every route is scoped to the session server-side.
+  </p>
+
+  <div class="arch" style="margin-top:8mm;">Browser
+  │  same-origin /api/*
+  ▼
+Next.js 15 · App Router · TypeScript · Tailwind      :3000
+  │  server-side rewrite (BACKEND_URL)
+  ▼
+FastAPI · Pydantic · SQLAlchemy                     :8000
+  ├── deterministic rules engine   (always)
+  ├── Gemini structured output     (optional)
+  ├── evidence gate + semantic gate
+  └── SQLite · WAL · foreign_keys=ON · Alembic</div>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div class="card">
+      <div class="label">Schema · 10 tables</div>
+      <table style="margin-top:2mm;">
+        <tr><td>sessions</td><td>anonymous browser identity</td></tr>
+        <tr><td>projects</td><td>status, budget, analysis model</td></tr>
+        <tr><td>request_snapshots</td><td>verbatim request versions</td></tr>
+        <tr><td>requirements</td><td>category, quote, offsets, origin</td></tr>
+        <tr><td>questions</td><td>priority, answer, evidence, dismissed</td></tr>
+        <tr><td>client_responses</td><td>full reply, sequence</td></tr>
+        <tr><td>conflicts</td><td>old/new values + both quotes</td></tr>
+        <tr><td>scope_changes</td><td>add/remove, impact, decision</td></tr>
+        <tr><td>pricing_features</td><td>paise, essential, included</td></tr>
+        <tr><td>brief_versions</td><td>draft + immutable approvals</td></tr>
+        <tr><td>deliverables</td><td>origin, done flag</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="card tight">
+        <div class="label">Security &amp; privacy</div>
+        <ul class="small" style="margin-top:2mm;">
+          <li>HttpOnly, SameSite=Lax, 180-day cookie; Secure via env.</li>
+          <li>Foreign project → 404, not 403, to prevent enumeration.</li>
+          <li>Keys server-side only; never logged or sent to the browser.</li>
+          <li>Pasted text treated as untrusted data; React escaping.</li>
+          <li>8,000 char request cap; 12,000 char AI cap; 40 req/min limiter.</li>
+          <li>Warning before pasting secrets; projects deletable.</li>
+        </ul>
+      </div>
+      <div class="card tight" style="margin-top:4mm;">
+        <div class="label">Verification</div>
+        <table style="margin-top:2mm;">
+          <tr><td><strong>pytest</strong></td><td style="text-align:right;">69 passed</td></tr>
+          <tr><td><strong>TypeScript</strong></td><td style="text-align:right;">clean</td></tr>
+          <tr><td><strong>Production build</strong></td><td style="text-align:right;">5 routes</td></tr>
+          <tr><td><strong>Session isolation</strong></td><td style="text-align:right;">404 verified</td></tr>
+          <tr><td><strong>Live Gemini</strong></td><td style="text-align:right;" class="warn">not tested</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot"><span>06 / Architecture &amp; reliability</span><span>BriefReady</span></div>
+</section>
+
+<!-- 08 PROGRESS -->
+<section class="page">
+  <div class="eyebrow">07 / Progress against the plan</div>
+  <h2 style="margin-top:3mm;">What changed, what slipped, what is next.</h2>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div>
+      <div class="label" style="color:var(--accent);">Shipped as planned</div>
+      <ul class="small" style="margin-top:3mm;">
+        <li>Paste → evidence review → editable brief.</li>
+        <li>Reply matching, response history and conflicts.</li>
+        <li>Individual scope decisions.</li>
+        <li>Feature pricing and 0/1 knapsack.</li>
+        <li>Deliverables checklist and immutable versions.</li>
+        <li>FastAPI + Pydantic + SQLAlchemy + SQLite + Alembic.</li>
+        <li>AI validation gates and deterministic fallback.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="label" style="color:var(--warn);">Changed or slipped</div>
+      <ul class="small" style="margin-top:3mm;">
+        <li>Automatic secret redaction was replaced by an explicit warning: redacting the source would break the evidence guarantee.</li>
+        <li>Added an Overview tab and session proxy beyond the plan.</li>
+        <li>Conflict detection broadened to deadline and payment provider.</li>
+        <li>No 30-case labelled F1 benchmark or user study yet.</li>
+        <li>No public deployment: no host credentials were available.</li>
+        <li>Gemini path implemented but not live-tested without a key.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rule"></div>
+
+  <div class="label" style="color:var(--accent);">Three improvements for Round 3</div>
+  <div class="grid-3" style="margin-top:4mm;">
+    <div class="card tight">
+      <div class="mono accent" style="font-size:7pt;">01</div>
+      <h3 style="margin-top:2mm;">Measure quality</h3>
+      <p class="small" style="margin-top:2mm;">30–50 human-labelled cases; quote precision/recall, field-level F1, AI acceptance/rejection, time-to-brief. Store per-response model metadata.</p>
+    </div>
+    <div class="card tight">
+      <div class="mono accent" style="font-size:7pt;">02</div>
+      <h3 style="margin-top:2mm;">Production delivery</h3>
+      <p class="small" style="margin-top:2mm;">Postgres or disk-backed host, backups, public deploy, Playwright end-to-end tests, CI, restore-after-redeploy proof, health probes.</p>
+    </div>
+    <div class="card tight">
+      <div class="mono accent" style="font-size:7pt;">03</div>
+      <h3 style="margin-top:2mm;">Close the client loop</h3>
+      <p class="small" style="margin-top:2mm;">Capability-scoped approval link, audit log, retention/deletion controls, optional redaction, team collaboration.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:9mm;">
+    <div class="label">Honesty rules applied to this submission</div>
+    <p class="small" style="margin-top:2mm;">
+      No fabricated screenshots, test results, commit history, user feedback or deployment
+      links. The screenshot is a real capture of the local build. Metrics come from this
+      machine on 10 Dec 2026. Missing capabilities are labelled, not implied.
+    </p>
+  </div>
+
+  <div class="foot"><span>07 / Progress</span><span>BriefReady</span></div>
+</section>
+
+<!-- 09 CLOSE -->
+<section class="page">
+  <div class="eyebrow">08 / Contribution &amp; integrity</div>
+  <h2 style="margin-top:3mm;">Solo build, disclosed assistance.</h2>
+
+  <div class="grid-2" style="margin-top:8mm;">
+    <div>
+      <div class="label">Individual contribution</div>
+      <p class="small" style="margin-top:2mm;">Product decisions, data schema and migration, backend services (rules, evidence, hybrid merge, questions, pricing, knapsack, conflicts, versions), API design, every frontend screen and component, visual design, automated tests, browser verification and documentation.</p>
+      <div class="label" style="margin-top:6mm;">AI disclosure</div>
+      <p class="small" style="margin-top:2mm;">An AI coding assistant was used inside the build environment for implementation support, review and drafting. All changes were run and reviewed. The runtime app calls Gemini only with an operator-supplied key; every output is evidence-gated. If the provider fails, the app says so and falls back to rules.</p>
+      <div class="label" style="margin-top:6mm;">Credits</div>
+      <p class="small" style="margin-top:2mm;">Design and implementation by Kavuri Karthik. Research sources retained from the Round 1 review. No external UI assets or templates were copied.</p>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="label">Repository</div>
+        <p class="small" style="margin-top:2mm;"><span class="mono">README.md</span> · setup, architecture, schema, API<br/>
+        <span class="mono">docs/EVALUATION.md</span> · measured results<br/>
+        <span class="mono">docs/FEATURE_CHECKLIST.md</span> · implemented vs unfinished<br/>
+        <span class="mono">docs/ROUND2_REPORT.md</span> · plan vs reality<br/>
+        <span class="mono">docs/DEPLOYMENT.md</span> · local, Docker, Vercel/Render</p>
+      </div>
+      <div class="card" style="margin-top:4mm;">
+        <div class="label">Run it</div>
+        <div class="mono small" style="margin-top:2mm; color:var(--muted); line-height:1.7;">
+          cd backend<br/>
+          source .venv/bin/activate<br/>
+          uvicorn app.main:app --port 8000<br/><br/>
+          cd frontend<br/>
+          npm run dev
+        </div>
+      </div>
+      <div class="card tight" style="margin-top:4mm;">
+        <div class="label">Status at submission</div>
+        <p class="small" style="margin-top:2mm;">Working locally · no public URL · Gemini not live-tested · Docker files provided but not built in this environment.</p>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:20mm;">
+    <h1 class="serif" style="font-size:27pt;">Clarify. Estimate.<br/>Agree. Build.</h1>
+  </div>
+
+  <div class="foot"><span>08 / Close</span><span>We Code Coders · Round 2</span></div>
+</section>
+
+</body>
+</html>
