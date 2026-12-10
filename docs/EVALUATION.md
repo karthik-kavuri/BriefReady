@@ -1,75 +1,62 @@
-# Evaluation and test results
+# Verification results
 
-Last run: **10 December 2026**, local development machine (macOS, Python 3.13).
-Everything below was measured during the build. Nothing is projected or invented.
+Reviewed on 10 December 2026 using the existing project and an isolated local review database.
 
-## Automated test suite
+## Automated checks
 
-```bash
-cd backend && source .venv/bin/activate && pytest -q
-# 69 passed
-```
+- Backend suite completed with **108 passing tests** and three dependency deprecation warnings.
+- TypeScript type checking completed successfully.
+- Next.js production compilation, lint, type validation and static-page generation completed successfully.
+- Source whitespace validation completed successfully.
+- Alembic upgraded a database from revision `0001_initial` to `0002_response_evidence`. Fresh database creation is exercised by the API test suite.
 
-| File | Tests | What it protects |
-| --- | ---: | --- |
-| `tests/test_api_flow.py` | 6 | Full official scenario, conflicts, scope decisions, optimisation, approved versions, removal closing its question, session isolation, validation, sample project. |
-| `tests/test_evidence.py` | 9 | Exact offsets, fabricated quotes, whitespace tolerance, negation (including bare "No …"), conditionals, quantity phrases. |
-| `tests/test_rules.py` | 9 | Generalisation beyond the sample, feature gating, negation/conditional features, owner resolution, vague wording, approximate budgets, deadline anchoring, one-question-per-field. |
-| `tests/test_knapsack.py` | 13 | Feasibility, essential reservation, value maximisation, tie-breaks, empty/over-budget cases, order independence. |
-| `tests/test_generalization.py` | 32 | 12 unseen requests across 12 domains + 7 budget formats + owner wording. |
+The suite includes 30 authored requests with one focal expected classification each. All 30 focal labels and their source quotation invariants pass. These are developer-authored regression labels. They do not provide a complete human annotation of each request and do not establish overall extraction precision, recall or F1.
 
-Frontend checks (same date):
+New regression coverage includes preserving original quotations and later answers after request replacement, immutable rich-text approval snapshots, manual-edit protection, deferred scope visibility in statistics and briefs, actual accepted-change cost deltas, preventing duplicate scope application, deterministic optimizer tie-breaking, atomic optimizer application, stale recommendation rejection and preventing unrelated replies from reopening an answered deadline.
 
-```bash
-cd frontend && npx tsc --noEmit   # clean
-npm run build                     # 5 routes, production build succeeds
-```
+## Browser checks
 
-## Evidence invariants on unseen requests
+The local browser exercise covered the following flow using genuine backend requests.
 
-Measured by running the deterministic extractor over the 12 requests in
-`tests/test_generalization.py`:
+1. Paste and analyze the supplied e-commerce scenario.
+2. Open the immediate draft before answering questions.
+3. Select a requirement and verify its phrase is highlighted in the source.
+4. Open the rich-text editor, add a manual note and save it.
+5. Process the first client reply and verify five answered questions.
+6. Process additions and removal proposals independently. Reject dashboard removal, defer tracking and accept Google login.
+7. Verify the deferred tracking proposal remains visible and actionable.
+8. Process the revised budget and inspect both supporting quotations.
+9. Accept the new budget of INR 35,000.
+10. Generate a recommendation of INR 34,000, apply it and verify INR 1,000 remains.
+11. Use command search and keyboard navigation to open a project.
+12. Inspect the mobile request layout. The observed document width equals the viewport width, with no horizontal document overflow.
+13. Restart the review API and verify stored projects remain accessible in the same anonymous session.
 
-| Metric | Result |
-| --- | ---: |
-| Requests | 12 |
-| Evidence-bearing claims (confirmed + unclear + excluded) | 28 |
-| Claims whose quote is an exact substring with correct offsets | **28 / 28 (100%)** |
-| Fabricated or missing quotes on a claim | 0 |
-| Missing decisions derived (no quote by design) | 76 |
-| Explicit exclusions correctly excluded | 1 / 1 ("No online payments") |
-| Median deterministic extraction time | **0.1 ms** |
-| Maximum deterministic extraction time | 1.5 ms |
+Desktop and mobile screenshots in `docs/screenshots/` are captures of the running application. The review environment uses localhost port 3001 and an isolated SQLite file. Browser state from early test runs can contain questions generated before the subsequent deduplication fix. The final API regression suite verifies that fix.
 
-The 12 requests cover: salon booking, portfolio/blog, restaurant reservations,
-fitness app, internal sales dashboard, SaaS landing page, real-estate listings, law
-firm site, jewellery store, music-festival site, NGO donations, fitness coaching.
-They were written for the test, not copied from the sample.
+## Gemini verification
 
-**What these numbers mean:** the rules engine never needs to invent evidence, and the
-same invariant is enforced on Gemini output. They do **not** mean extraction recall is
-100% — the rules engine is intentionally conservative and misses some implicit
-features. That is what the optional AI accelerator is for; its output is subject to
-the same checks.
+The configured model `gemini-3.6-flash` appears in the API account's model listing with content-generation support. A live extraction attempt timed out and the application explicitly used its deterministic rules fallback. The observed diagnostic attempt took 19.54 seconds with the then-current eight-second timeout and two attempts. The default timeout was subsequently reduced to six seconds and waiting after the final attempt was removed. A successful live Gemini extraction and its latency remain unverified.
 
-## Not measured (honest gaps)
+Provider errors never produce fabricated AI output. The application returns its actual rules-based analysis and identifies that engine. A proxy timeout allowance accommodates operator-configured upstream timeouts.
 
-- No human-labelled 30-case F1 benchmark was run. The Round 1 review listed this as a
-  target; it remains a Round 3 task.
-- No live Gemini run was possible in this environment because `GEMINI_API_KEY` was not
-  supplied. The hybrid merge path is exercised by validation tests, but real provider
-  latency, retries and model behaviour are unverified.
-- No user testing or satisfaction scores were collected. Do not cite any.
-- No load test. The API is single-process and the SQLite rate limiter is in-memory.
+## Measurements still outstanding
+
+- Full extraction F1 against independently annotated requirements.
+- Unsupported semantic confirmation rate across an independently reviewed dataset.
+- Median end-to-end analysis latency on a deployed service.
+- Three-user usability comparison, preparation-time savings and satisfaction scores.
+- Load behavior, distributed rate limiting, physical-device accessibility and full WCAG audit.
+- Public deployment and durable hosting restart/redeploy verification.
 
 ## Reproduce
 
-```bash
+```sh
 cd backend
-source .venv/bin/activate
-pytest -q
-pytest tests/test_generalization.py -q
+.venv/bin/pytest -q
+cd ../frontend
+npm run typecheck
+npm run build
 ```
 
-The evaluation script used for the table above is reproducible from the same test
-inputs; it asserts the quote invariant rather than only reporting it.
+For the isolated preview used during review, the API runs on port 8001 and the frontend on port 3001 with `BACKEND_URL=http://127.0.0.1:8001` and `NEXT_DIST_DIR=.next-preview`.

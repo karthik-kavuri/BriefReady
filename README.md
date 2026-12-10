@@ -5,12 +5,12 @@
 BriefReady keeps the original message, separates what the client actually said from
 what is vague or missing, asks prioritised questions, tracks the reply, and turns the
 agreed facts into a brief, a deliverables checklist and a cost model. No login, no
-client portal, no keyword tricks: paste the text as it arrived.
+client portal. Paste the text as it arrived.
 
 > Round 2 (The Build) submission — We Code Coders / TryHackingMe.
 > Solo project by Kavuri Karthik (Team Nexus).
 
-![BriefReady project overview](docs/briefready-overview.png)
+![BriefReady redesigned workspace](docs/screenshots/dashboard-desktop.jpg)
 
 ---
 
@@ -101,7 +101,7 @@ backend/
       knapsack.py      0/1 knapsack optimiser
       workspace.py     all state transitions, brief composition, conflicts
   alembic/             migration 0001 (initial schema)
-  tests/               69 tests
+  tests/               108 tests
 frontend/
   app/                 dashboard, project list, project workspace
   components/tabs/     overview, request, clarification, responses, costs, brief
@@ -232,7 +232,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-**69 tests pass** (last run: 10 Dec 2026). Coverage includes:
+**108 tests pass** (last run: 10 Dec 2026). Coverage includes:
 
 - full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
 - exact-quote offsets and fabricated-quote rejection;
@@ -290,9 +290,21 @@ Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ## AI use and contribution
 
-Product design, implementation, tests, migration, documentation and this README were
-written by Kavuri Karthik for the Round 2 build. An AI coding assistant was used inside
-the build environment for implementation support and review; all generated code was
-run, tested and reviewed before being kept. The runtime app uses Gemini only when an
+Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. The supplied prompt describes initial development with Antigravity. Codex implemented the frontend enhancement and reliability pass, added regression coverage and updated the documentation. Earlier individual contributions have not been independently verified. The runtime app uses Gemini only when an
 operator supplies a key, and every Gemini output is independently verified against the
 source text. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
+
+
+## Public source
+
+https://github.com/karthik-kavuri/BriefReady
+
+## December 10 enhancement
+
+The workspace now uses a light bento design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
+
+Current results and limits are recorded in [Evaluation](docs/EVALUATION.md) and the [Round 2 report](docs/ROUND2_REPORT.md). Public deployment and a repository remote remain pending. The configured Gemini model is available in the account model list, while the live generation attempt timed out and used the disclosed rules fallback.
+
+The local review preview is available at http://localhost:3001 while its services run. It uses an isolated review database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
+
+The second frontend pass adds Motion page and accordion transitions, a shared navigation indicator, Recharts clarification and feature-cost charts, requirement and question status filters, contextual tooltips and expandable saved versions. Charts and the rich-text editor load on demand to keep the first request screen responsive.

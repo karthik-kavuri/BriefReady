@@ -131,6 +131,9 @@ def optimize(
     best_mask = [0] * (max_value + 1)
     best_cost[0] = 0
 
+    def tie_key(mask: int):
+        return (mask.bit_count(), tuple(names[i] for i in range(len(names)) if mask >> i & 1))
+
     for idx, item in enumerate(optional):
         if item.cost > capacity:
             continue
@@ -140,9 +143,10 @@ def optimize(
                 continue
             nv = v + item.value
             nc = best_cost[v] + item.cost
-            if nc < best_cost[nv]:
+            candidate_mask = best_mask[v] | bit
+            if nc < best_cost[nv] or (nc == best_cost[nv] and tie_key(candidate_mask) < tie_key(best_mask[nv])):
                 best_cost[nv] = nc
-                best_mask[nv] = best_mask[v] | bit
+                best_mask[nv] = candidate_mask
 
     candidates = [(v, best_cost[v], best_mask[v]) for v in range(max_value + 1) if best_cost[v] <= capacity]
     if not candidates:

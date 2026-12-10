@@ -3,6 +3,7 @@ tests agree on a single contract."""
 from __future__ import annotations
 
 import json
+from datetime import timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from app.services.rules import _fmt_inr
 
 
 def iso(dt) -> str | None:
-    return dt.isoformat() if dt else None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat() if dt else None
 
 
 def requirement(r: Requirement) -> dict:
@@ -33,6 +34,8 @@ def requirement(r: Requirement) -> dict:
         "origin": r.origin,
         "confidence": r.confidence,
         "status": r.status,
+        "source_id": r.response_id or r.snapshot_id,
+        "source_kind": "response" if r.response_id else "request",
     }
 
 
@@ -77,6 +80,7 @@ def response(r: ClientResponse) -> dict:
         "seq": r.seq,
         "text": r.text,
         "summary": r.summary,
+        "analysis": json.loads(r.analysis_json or "{}"),
         "created_at": iso(r.created_at),
     }
 
@@ -94,6 +98,7 @@ def scope_change(c: ScopeChange) -> dict:
         "price_impact_label": (_fmt_inr(abs(c.price_impact_paise)) if c.price_impact_paise else ""),
         "decision": c.decision,
         "applied": c.applied,
+        "applied_cost_delta": c.applied_cost_delta,
         "response_id": c.response_id,
         "created_at": iso(c.created_at),
         "decided_at": iso(c.decided_at),
@@ -135,7 +140,9 @@ def brief_version(v: BriefVersion, full: bool = True) -> dict:
 
 def project_summary(db: Session, p: Project) -> dict:
     stats = workspace.project_stats(db, p)
+    latest_response = db.scalars(select(ClientResponse).where(ClientResponse.project_id == p.id).order_by(ClientResponse.seq.desc())).first()
     return {
+        "latest_response": response(latest_response) if latest_response else None,
         "id": p.id,
         "name": p.name,
         "client_name": p.client_name,
@@ -181,6 +188,8 @@ def workspace_payload(db: Session, p: Project) -> dict:
         "analysis_state": p.analysis_state,
         "analysis_error": p.analysis_error,
         "analysis_model": p.last_model,
+        "sources": ([{"id": s.id, "text": s.text, "kind": "request", "seq": s.seq} for s in p.snapshots]
+                    + [{"id": r.id, "text": r.text, "kind": "response", "seq": r.seq} for r in responses]),
         "requirements": [requirement(r) for r in reqs],
         "questions": [question(q) for q in qs],
         "pricing": [pricing(x) for x in prices],

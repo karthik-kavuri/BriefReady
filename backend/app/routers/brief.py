@@ -118,7 +118,7 @@ def _diff(base: dict, target: dict) -> dict:
             for item in sections.get(key, []) or []:
                 if isinstance(item, dict):
                     out[f"deliverable:{item.get('text')}"] = item.get("origin", "")
-        for key in ("budget", "deadline", "content_ownership", "acceptance_criteria", "definition_of_done"):
+        for key in ("title", "overview", "budget", "deadline", "hosting", "content_ownership", "acceptance_criteria", "definition_of_done", "rich_document_text"):
             out[key] = str(sections.get(key, ""))
         return out
 
@@ -174,6 +174,7 @@ def update_deliverable(
         # Completion is a delivery status, not a scope change.
         row.done = bool(payload["done"])
     db.commit()
+    workspace.refresh_brief(db, db.get(Project, row.project_id))
     return ser_deliverable(row)
 
 
@@ -184,6 +185,8 @@ def delete_deliverable(
     db: Session = Depends(get_db),
 ):
     row = owned(db, Deliverable, deliverable_id, session)
+    project = db.get(Project, row.project_id)
     db.delete(row)
     db.commit()
+    workspace.refresh_brief(db, project)
     return None

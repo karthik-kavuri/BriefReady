@@ -2,14 +2,38 @@
 
 import * as React from "react";
 import {
-  ArrowDownRight, ArrowUpRight, Check, ChevronsDownUp, ChevronsUpDown, CircleCheck, Copy, Minus,
-  Plus, Send, Star, Trash2, TriangleAlert, X,
+  ArrowDownRight,
+  ArrowUpRight,
+  Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  CircleCheck,
+  Copy,
+  Minus,
+  Plus,
+  Send,
+  Star,
+  Trash2,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Conflict, Project, Question, ScopeChange } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
-import { Badge, Button, Card, Input, SectionLabel, Textarea } from "@/components/ui/primitives";
-import { EmptyState, Evidence, Expandable, SearchField } from "@/components/bits";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  SectionLabel,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  EmptyState,
+  Evidence,
+  Expandable,
+  SearchField,
+} from "@/components/bits";
 import { useToast } from "@/components/ui/toast";
 
 export function ClarificationTab({
@@ -23,26 +47,43 @@ export function ClarificationTab({
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [scopeQuery, setScopeQuery] = React.useState("");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [adding, setAdding] = React.useState(false);
   const [newQuestion, setNewQuestion] = React.useState("");
   const [newPriority, setNewPriority] = React.useState(3);
 
   const openConflicts = project.conflicts.filter((c) => c.status === "open");
-  const pendingChanges = project.scope_changes.filter((c) => c.decision === "pending");
+  const pendingChanges = project.scope_changes.filter(
+    (c) =>
+      ["pending", "later"].includes(c.decision) &&
+      [c.feature_name, c.quote, c.description]
+        .join(" ")
+        .toLowerCase()
+        .includes(scopeQuery.toLowerCase()),
+  );
   const questions = project.questions
-    .filter((q) => !q.dismissed)
+    .filter(
+      (q) =>
+        !q.dismissed && (statusFilter === "all" || q.status === statusFilter),
+    )
     .filter((q) => {
       const s = query.trim().toLowerCase();
       if (!s) return true;
-      return [q.text, q.answer, q.field, q.code].join(" ").toLowerCase().includes(s);
+      return [q.text, q.answer, q.answer_quote, q.field, q.code]
+        .join(" ")
+        .toLowerCase()
+        .includes(s);
     })
     .sort((a, b) => {
       if (a.status !== b.status) return a.status === "open" ? -1 : 1;
       return b.priority - a.priority;
     });
 
-  const unanswered = project.questions.filter((q) => q.status === "open" && !q.dismissed);
+  const unanswered = project.questions.filter(
+    (q) => q.status === "open" && !q.dismissed,
+  );
   const answered = project.questions.filter((q) => q.status === "answered");
 
   const submitResponse = async () => {
@@ -54,9 +95,15 @@ export function ClarificationTab({
       setText("");
       const bits = [
         res.answered.length ? `${res.answered.length} answered` : null,
-        res.scope_changes.length ? `${res.scope_changes.length} scope change${res.scope_changes.length > 1 ? "s" : ""}` : null,
-        res.conflicts.length ? `${res.conflicts.length} conflict${res.conflicts.length > 1 ? "s" : ""}` : null,
-        res.new_questions.length ? `${res.new_questions.length} new question${res.new_questions.length > 1 ? "s" : ""}` : null,
+        res.scope_changes.length
+          ? `${res.scope_changes.length} scope change${res.scope_changes.length > 1 ? "s" : ""}`
+          : null,
+        res.conflicts.length
+          ? `${res.conflicts.length} conflict${res.conflicts.length > 1 ? "s" : ""}`
+          : null,
+        res.new_questions.length
+          ? `${res.new_questions.length} new question${res.new_questions.length > 1 ? "s" : ""}`
+          : null,
       ].filter(Boolean);
       push({
         title: bits.length ? bits.join(" · ") : "Response saved",
@@ -67,7 +114,11 @@ export function ClarificationTab({
         tone: res.conflicts.length ? "info" : "success",
       });
     } catch (e) {
-      push({ title: "Could not process the response", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not process the response",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -75,45 +126,60 @@ export function ClarificationTab({
 
   const copyUnanswered = async () => {
     if (!unanswered.length) return;
-    const body = unanswered
-      .map((q, i) => `${i + 1}. ${q.text}`)
-      .join("\n\n");
-    const ok = await navigator.clipboard.writeText(body).then(() => true).catch(() => false);
+    const body = unanswered.map((q, i) => `${i + 1}. ${q.text}`).join("\n\n");
+    const ok = await navigator.clipboard
+      .writeText(body)
+      .then(() => true)
+      .catch(() => false);
     push(
       ok
-        ? { title: `${unanswered.length} questions copied`, description: "Paste them into your existing chat or email.", tone: "success" }
+        ? {
+            title: `${unanswered.length} questions copied`,
+            description: "Paste them into your existing chat or email.",
+            tone: "success",
+          }
         : { title: "Clipboard blocked by the browser", tone: "error" },
     );
   };
 
   return (
-    <div className="space-y-4">
+    <div className="page-enter space-y-5">
       {/* ---------------------------------------------------------- response input */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden border-[#d9dff2] bg-[#f5f7ff]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
           <div className="flex items-center gap-2">
             <SectionLabel>Paste the client&rsquo;s reply</SectionLabel>
             <Badge tone="accent">Answers matched with evidence</Badge>
           </div>
-          <span className="mono text-[10.5px] text-faint">{project.responses.length} responses stored</span>
+          <span className="mono text-[12px] text-faint">
+            {project.responses.length} responses stored
+          </span>
         </div>
         <div className="p-4">
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
+            maxLength={8000}
+            disabled={busy}
             rows={3}
             placeholder={
               "Paste exactly what the client sent, for example:\n“Budget is INR 40,000. Use Razorpay. I need it live within 30 days. I'll send the photos and host it.”"
             }
-            className="bg-bg/60 text-[13px]"
+            className="bg-bg/60 text-[14px]"
             aria-label="New client response"
           />
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <Button variant="primary" loading={busy} onClick={submitResponse} disabled={text.trim().length < 4}>
+            <Button
+              variant="primary"
+              loading={busy}
+              onClick={submitResponse}
+              disabled={text.trim().length < 4}
+            >
               <Send className="h-3.5 w-3.5" /> Process response
             </Button>
-            <p className="text-[11px] leading-relaxed text-faint">
-              New scope requests are never applied automatically — each one needs your Yes, No or Review later.
+            <p className="text-[12px] leading-relaxed text-faint">
+              New scope requests are never applied automatically — each one
+              needs your Yes, No or Review later.
             </p>
           </div>
         </div>
@@ -124,31 +190,50 @@ export function ClarificationTab({
         <section aria-labelledby="conflicts">
           <div className="mb-1.5 flex items-center gap-2">
             <TriangleAlert className="h-3.5 w-3.5 text-warn" />
-            <h3 id="conflicts" className="text-[12.5px] font-medium text-ink">
+            <h3 id="conflicts" className="text-[13px] font-medium text-ink">
               Contradictions to resolve
             </h3>
-            <span className="mono text-[11px] text-faint">{openConflicts.length}</span>
+            <span className="mono text-[12px] text-faint">
+              {openConflicts.length}
+            </span>
           </div>
           <div className="space-y-2">
             {openConflicts.map((c) => (
-              <ConflictCard key={c.id} conflict={c} projectId={project.id} onDone={onChange} />
+              <ConflictCard
+                key={c.id}
+                conflict={c}
+                projectId={project.id}
+                onDone={onChange}
+              />
             ))}
           </div>
         </section>
       ) : null}
 
       {/* ----------------------------------------------------------- scope changes */}
-      {pendingChanges.length > 0 ? (
+      {project.scope_changes.some((c) =>
+        ["pending", "later"].includes(c.decision),
+      ) ? (
         <section aria-labelledby="scope">
+          <SearchField
+            value={scopeQuery}
+            onChange={setScopeQuery}
+            placeholder="Search scope changes"
+            className="mb-3 max-w-sm"
+          />
           <div className="mb-1.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ArrowUpRight className="h-3.5 w-3.5 text-accent" />
-              <h3 id="scope" className="text-[12.5px] font-medium text-ink">
+              <h3 id="scope" className="text-[13px] font-medium text-ink">
                 Proposed scope changes
               </h3>
-              <span className="mono text-[11px] text-faint">{pendingChanges.length}</span>
+              <span className="mono text-[12px] text-faint">
+                {pendingChanges.length}
+              </span>
             </div>
-            <span className="text-[11px] text-faint">Decide each independently</span>
+            <span className="text-[12px] text-faint">
+              Decide each independently
+            </span>
           </div>
           <div className="space-y-2">
             {pendingChanges.map((c) => (
@@ -162,7 +247,7 @@ export function ClarificationTab({
       <section aria-labelledby="questions">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2">
-            <h3 id="questions" className="text-[12.5px] font-medium text-ink">
+            <h3 id="questions" className="text-[13px] font-medium text-ink">
               Questions checklist
             </h3>
             <Badge tone={unanswered.length ? "warn" : "accent"}>
@@ -170,8 +255,27 @@ export function ClarificationTab({
             </Badge>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <SearchField value={query} onChange={setQuery} placeholder="Search questions" className="w-44" />
-            <Button size="sm" variant="ghost" onClick={() => setAdding((a) => !a)}>
+            <select
+              aria-label="Filter clarification status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-10 rounded-xl border border-line bg-white px-3 text-sm"
+            >
+              <option value="all">All questions</option>
+              <option value="open">Unresolved</option>
+              <option value="answered">Answered</option>
+            </select>
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder="Search questions"
+              className="w-44"
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setAdding((a) => !a)}
+            >
               <Plus className="h-3.5 w-3.5" /> Add
             </Button>
             <Button
@@ -188,7 +292,12 @@ export function ClarificationTab({
             <Button size="sm" variant="ghost" onClick={() => setOpen({})}>
               <ChevronsDownUp className="h-3.5 w-3.5" /> Collapse
             </Button>
-            <Button size="sm" variant="secondary" onClick={copyUnanswered} disabled={!unanswered.length}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={copyUnanswered}
+              disabled={!unanswered.length}
+            >
               <Copy className="h-3.5 w-3.5" /> Copy unanswered
             </Button>
           </div>
@@ -210,7 +319,7 @@ export function ClarificationTab({
                 aria-label="Question priority"
                 title={`Priority ${newPriority} of 5`}
               >
-                <span className="mr-1 text-[11px] text-faint">Priority</span>
+                <span className="mr-1 text-[12px] text-faint">Priority</span>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
@@ -220,7 +329,12 @@ export function ClarificationTab({
                     aria-label={`Set priority ${n}`}
                     aria-pressed={newPriority === n}
                   >
-                    <Star className={cn("h-3.5 w-3.5", n <= newPriority && "fill-warn/70 text-warn/70")} />
+                    <Star
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        n <= newPriority && "fill-warn/70 text-warn/70",
+                      )}
+                    />
                   </button>
                 ))}
               </div>
@@ -230,7 +344,11 @@ export function ClarificationTab({
                 disabled={newQuestion.trim().length < 5}
                 onClick={async () => {
                   try {
-                    await api.addQuestion(project.id, { text: newQuestion.trim(), field: "general", priority: newPriority });
+                    await api.addQuestion(project.id, {
+                      text: newQuestion.trim(),
+                      field: "general",
+                      priority: newPriority,
+                    });
                     const fresh = await api.getProject(project.id);
                     onChange(fresh);
                     setNewQuestion("");
@@ -251,7 +369,9 @@ export function ClarificationTab({
         {questions.length === 0 ? (
           <EmptyState
             icon={CircleCheck}
-            title={query ? "No questions match that search" : "No open questions"}
+            title={
+              query ? "No questions match that search" : "No open questions"
+            }
             description={
               query
                 ? "Try a different term."
@@ -299,48 +419,89 @@ function ConflictCard({
       onDone(fresh);
       push({
         title: choice === "later" ? "Left unresolved" : "Conflict resolved",
-        description: choice === "accept_new" ? "The new value is now the working fact." : undefined,
+        description:
+          choice === "accept_new"
+            ? "The new value is now the working fact."
+            : undefined,
         tone: "success",
       });
     } catch (e) {
-      push({ title: "Could not resolve", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not resolve",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <Card className="border-warn/30 p-3.5">
+    <Card className="border-[#eac9d5] bg-[#fff4f7] p-5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="warn">{conflict.field.replace(/_/g, " ")}</Badge>
-        <span className="text-[12px] text-muted">Two different answers from the client</span>
-        <span className="ml-auto mono text-[10px] text-faint">{timeAgo(conflict.created_at)}</span>
+        <span className="text-[13px] text-muted">
+          Two different answers from the client
+        </span>
+        <span className="ml-auto mono text-[12px] text-faint">
+          {timeAgo(conflict.created_at)}
+        </span>
       </div>
 
       <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
         <div className="rounded-lg border border-line bg-bg/40 p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-faint">Previously confirmed</p>
-          <p className="mono mt-1 text-[13px] text-ink">{conflict.previous_value}</p>
-          {conflict.previous_quote ? <Evidence quote={conflict.previous_quote} className="mt-1.5 block" /> : null}
+          <p className="text-[12px] uppercase tracking-wider text-faint">
+            Previously confirmed
+          </p>
+          <p className="mono mt-1 text-[14px] text-ink">
+            {conflict.previous_value}
+          </p>
+          {conflict.previous_quote ? (
+            <Evidence
+              quote={conflict.previous_quote}
+              className="mt-1.5 block"
+            />
+          ) : null}
         </div>
         <div className="rounded-lg border border-warn/25 bg-warn/[0.05] p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-warn/80">New message says</p>
-          <p className="mono mt-1 text-[13px] text-ink">{conflict.new_value}</p>
-          {conflict.new_quote ? <Evidence quote={conflict.new_quote} className="mt-1.5 block" /> : null}
+          <p className="text-[12px] uppercase tracking-wider text-warn/80">
+            New message says
+          </p>
+          <p className="mono mt-1 text-[14px] text-ink">{conflict.new_value}</p>
+          {conflict.new_quote ? (
+            <Evidence quote={conflict.new_quote} className="mt-1.5 block" />
+          ) : null}
         </div>
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="secondary" loading={busy === "keep_previous"} onClick={() => resolve("keep_previous")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === "keep_previous"}
+          onClick={() => resolve("keep_previous")}
+        >
           <Check className="h-3 w-3" /> Keep previous
         </Button>
-        <Button size="sm" variant="secondary" loading={busy === "accept_new"} onClick={() => resolve("accept_new")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === "accept_new"}
+          onClick={() => resolve("accept_new")}
+        >
           <ArrowDownRight className="h-3 w-3" /> Accept new
         </Button>
-        <Button size="sm" variant="ghost" loading={busy === "later"} onClick={() => resolve("later")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={busy === "later"}
+          onClick={() => resolve("later")}
+        >
           Decide later
         </Button>
-        <span className="ml-auto text-[10.5px] text-faint">Nothing is overwritten until you choose.</span>
+        <span className="ml-auto text-[12px] text-faint">
+          Nothing is overwritten until you choose.
+        </span>
       </div>
     </Card>
   );
@@ -366,31 +527,43 @@ function ScopeChangeCard({
       onDone(res.project);
       push({
         title:
-          decision === "yes" ? `${change.feature_name} ${isAdd ? "added to" : "removed from"} scope`
-          : decision === "no" ? `${change.feature_name} rejected`
-          : "Kept for review",
-        description: decision === "later" ? "The working scope is unchanged." : undefined,
+          decision === "yes"
+            ? `${change.feature_name} ${isAdd ? "added to" : "removed from"} scope`
+            : decision === "no"
+              ? `${change.feature_name} rejected`
+              : "Kept for review",
+        description:
+          decision === "later" ? "The working scope is unchanged." : undefined,
         tone: decision === "yes" ? "success" : "info",
       });
     } catch (e) {
-      push({ title: "Could not record the decision", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not record the decision",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <Card className="p-3.5">
+    <Card className="border-[#ddd4ee] bg-[#f8f5fc] p-5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={isAdd ? "accent" : "danger"}>
           {isAdd ? <Plus className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
           {isAdd ? "Addition" : "Removal"}
         </Badge>
-        <span className="text-[13px] font-medium text-ink">{change.feature_name}</span>
+        <span className="text-[14px] font-medium text-ink">
+          {change.feature_name}
+        </span>
+        {change.decision === "later" && (
+          <Badge tone="info">Deferred for review</Badge>
+        )}
         {change.price_impact_paise ? (
           <span
             className={cn(
-              "mono text-[11.5px]",
+              "mono text-[12px]",
               change.price_impact_paise > 0 ? "text-warn" : "text-accent",
             )}
           >
@@ -398,34 +571,61 @@ function ScopeChangeCard({
             {change.price_impact_label}
           </span>
         ) : null}
-        <span className="ml-auto mono text-[10px] text-faint">{timeAgo(change.created_at)}</span>
+        <span className="ml-auto mono text-[12px] text-faint">
+          {timeAgo(change.created_at)}
+        </span>
       </div>
 
-      <div className="mt-2 grid gap-2 text-[12px] sm:grid-cols-2">
+      <div className="mt-2 grid gap-2 text-[13px] sm:grid-cols-2">
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-faint">Current scope</p>
+          <p className="text-[12px] uppercase tracking-wider text-faint">
+            Current scope
+          </p>
           <p className="mt-0.5 text-muted">{change.previous_scope}</p>
         </div>
         <div>
-          <p className="text-[10px] uppercase tracking-wider text-faint">Proposed</p>
+          <p className="text-[12px] uppercase tracking-wider text-faint">
+            Proposed
+          </p>
           <p className="mt-0.5 text-ink">{change.proposed_scope}</p>
         </div>
       </div>
 
-      {change.quote ? <Evidence quote={change.quote} className="mt-2 block" /> : null}
-      <p className="mt-2 text-[11px] leading-relaxed text-faint">{change.description}</p>
+      {change.quote ? (
+        <Evidence quote={change.quote} className="mt-2 block" />
+      ) : null}
+      <p className="mt-2 text-[12px] leading-relaxed text-faint">
+        {change.description}
+      </p>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="primary" loading={busy === "yes"} onClick={() => decide("yes")}>
+        <Button
+          size="sm"
+          variant="primary"
+          loading={busy === "yes"}
+          onClick={() => decide("yes")}
+        >
           <Check className="h-3 w-3" /> Yes, accept
         </Button>
-        <Button size="sm" variant="secondary" loading={busy === "no"} onClick={() => decide("no")}>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === "no"}
+          onClick={() => decide("no")}
+        >
           <X className="h-3 w-3" /> No, reject
         </Button>
-        <Button size="sm" variant="ghost" loading={busy === "later"} onClick={() => decide("later")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={busy === "later"}
+          onClick={() => decide("later")}
+        >
           Review later
         </Button>
-        <span className="ml-auto text-[10.5px] text-faint">Accepting updates scope, costs and the brief.</span>
+        <span className="ml-auto text-[12px] text-faint">
+          Accepting updates scope, costs and the brief.
+        </span>
       </div>
     </Card>
   );
@@ -460,7 +660,9 @@ function QuestionCard({
 
   const patch = async (payload: Record<string, unknown>, message: string) => {
     try {
-      const res = (await api.updateQuestion(q.id, payload)) as { revalidated?: boolean };
+      const res = (await api.updateQuestion(q.id, payload)) as {
+        revalidated?: boolean;
+      };
       const fresh = await api.getProject(projectId);
       onDone(fresh);
       push({
@@ -471,7 +673,11 @@ function QuestionCard({
         tone: res?.revalidated ? "info" : "success",
       });
     } catch (e) {
-      push({ title: "Could not update the question", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not update the question",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     }
   };
 
@@ -484,7 +690,7 @@ function QuestionCard({
         <div className="flex items-start gap-2.5">
           <span
             className={cn(
-              "mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[9.5px]",
+              "mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[12px]",
               q.status === "answered"
                 ? "border-accent/30 bg-accent/10 text-accent"
                 : "border-line bg-bg text-faint",
@@ -494,22 +700,32 @@ function QuestionCard({
             {q.status === "answered" ? <Check className="h-3 w-3" /> : q.code}
           </span>
           <div className="min-w-0 flex-1">
-            <p className={cn("text-[12.8px] leading-snug", q.status === "answered" ? "text-muted" : "text-ink")}>
+            <p
+              className={cn(
+                "text-[13px] leading-snug",
+                q.status === "answered" ? "text-muted" : "text-ink",
+              )}
+            >
               {q.text}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="flex items-center gap-0.5" aria-label={`Priority ${q.priority} of 5`}>
+              <span
+                className="flex items-center gap-0.5"
+                aria-label={`Priority ${q.priority} of 5`}
+              >
                 {[1, 2, 3, 4, 5].map((n) => (
                   <Star
                     key={n}
                     className={cn(
                       "h-2.5 w-2.5",
-                      n <= q.priority ? "fill-warn/70 text-warn/70" : "text-line-strong",
+                      n <= q.priority
+                        ? "fill-warn/70 text-warn/70"
+                        : "text-line-strong",
                     )}
                   />
                 ))}
               </span>
-              <span className="mono text-[10px] uppercase tracking-wider text-faint">
+              <span className="mono text-[12px] uppercase tracking-wider text-faint">
                 {q.field.replace(/_/g, " ")}
               </span>
               {q.status === "answered" ? (
@@ -525,11 +741,15 @@ function QuestionCard({
       <div className="space-y-2.5">
         {q.answer ? (
           <div className="rounded-lg border border-accent/20 bg-accent/[0.04] p-2.5">
-            <p className="text-[10px] uppercase tracking-wider text-accent/80">
-              {q.answer_quote || q.answer_response_id ? "Client answer" : "Manual answer"}
+            <p className="text-[12px] uppercase tracking-wider text-accent/80">
+              {q.answer_quote || q.answer_response_id
+                ? "Client answer"
+                : "Manual answer"}
             </p>
-            <p className="mt-1 text-[12.5px] text-ink">{q.answer}</p>
-            {q.answer_quote ? <Evidence quote={q.answer_quote} className="mt-1.5 block" /> : null}
+            <p className="mt-1 text-[13px] text-ink">{q.answer}</p>
+            {q.answer_quote ? (
+              <Evidence quote={q.answer_quote} className="mt-1.5 block" />
+            ) : null}
           </div>
         ) : null}
 
@@ -590,7 +810,12 @@ function QuestionCard({
 
         {editing ? (
           <div className="space-y-2">
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} className="text-xs" />
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={2}
+              className="text-xs"
+            />
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
@@ -605,7 +830,14 @@ function QuestionCard({
               >
                 Save
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setText(q.text); setEditing(false); }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setText(q.text);
+                  setEditing(false);
+                }}
+              >
                 Cancel
               </Button>
             </div>
@@ -613,13 +845,25 @@ function QuestionCard({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" variant="secondary" onClick={() => setAnswering((a) => !a)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setAnswering((a) => !a)}
+          >
             {q.status === "answered" ? "Edit answer" : "Answer"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setEditing((e) => !e)}
+          >
             Edit
           </Button>
-          <div className="flex items-center gap-0.5 rounded-md border border-line px-1 py-0.5" role="group" aria-label="Change priority">
+          <div
+            className="flex items-center gap-0.5 rounded-md border border-line px-1 py-0.5"
+            role="group"
+            aria-label="Change priority"
+          >
             {[1, 2, 3, 4, 5].map((n) => (
               <button
                 key={n}
@@ -628,11 +872,20 @@ function QuestionCard({
                 aria-label={`Set priority ${n}`}
                 aria-pressed={q.priority === n}
               >
-                <Star className={cn("h-3 w-3", n <= q.priority && "fill-warn/70 text-warn/70")} />
+                <Star
+                  className={cn(
+                    "h-3 w-3",
+                    n <= q.priority && "fill-warn/70 text-warn/70",
+                  )}
+                />
               </button>
             ))}
           </div>
-          <Button size="sm" variant="ghost" onClick={() => patch({ dismissed: true }, "Question hidden")}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => patch({ dismissed: true }, "Question hidden")}
+          >
             Hide
           </Button>
           <Button
@@ -652,8 +905,15 @@ function QuestionCard({
               size="sm"
               variant="ghost"
               onClick={async () => {
-                const ok = await navigator.clipboard.writeText(q.text).then(() => true).catch(() => false);
-                push(ok ? { title: "Question copied", tone: "success" } : { title: "Clipboard blocked", tone: "error" });
+                const ok = await navigator.clipboard
+                  .writeText(q.text)
+                  .then(() => true)
+                  .catch(() => false);
+                push(
+                  ok
+                    ? { title: "Question copied", tone: "success" }
+                    : { title: "Clipboard blocked", tone: "error" },
+                );
               }}
             >
               <Copy className="h-3 w-3" /> Copy

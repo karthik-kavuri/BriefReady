@@ -5,6 +5,8 @@ import logging
 import re
 
 from app.services import ai, rules
+from app.schemas import AIItem
+from pydantic import ValidationError
 from app.services.evidence import classify_modifier, validate_quote
 from app.services.rules import Extraction, Finding
 
@@ -35,6 +37,11 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
     existing_titles = " | ".join(existing)
 
     for item in ai_items:
+        try:
+            item = AIItem.model_validate(item).model_dump()
+        except ValidationError:
+            stats["ai_rejected_quote"] += 1
+            continue
         title = str(item.get("title", "")).strip()
         quote = str(item.get("quote", "")).strip()
         category = str(item.get("category", "")).strip().lower()
@@ -52,6 +59,9 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             stats["ai_rejected_quote"] += 1
             log.info("rejected AI quote: %s", check.reason)
             continue
+
+        # Store the source's exact characters after tolerant matching.
+        quote = source[check.start:check.end]
 
         # 2. Semantic gate: negation and conditionals outrank the model's label.
         modifier = classify_modifier(source, check.start, check.end)

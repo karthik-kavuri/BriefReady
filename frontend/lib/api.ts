@@ -1,4 +1,9 @@
-import type { Diagnostic, OptimizeResult, Project, ProjectSummary } from "./types";
+import type {
+  Diagnostic,
+  OptimizeResult,
+  Project,
+  ProjectSummary,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -35,7 +40,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const detail =
       typeof body === "object" && body && "detail" in body
         ? Array.isArray((body as { detail: unknown }).detail)
-          ? ((body as { detail: { msg: string }[] }).detail[0]?.msg ?? "Request failed")
+          ? ((body as { detail: { msg: string }[] }).detail[0]?.msg ??
+            "Request failed")
           : String((body as { detail: unknown }).detail)
         : `Request failed (${res.status})`;
     throw new ApiError(detail, res.status);
@@ -44,45 +50,92 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ status: string; ai_configured: boolean; model: string }>("/api/health"),
+  health: () =>
+    request<{ status: string; ai_configured: boolean; model: string }>(
+      "/api/health",
+    ),
 
   listProjects: (q = "") =>
-    request<{ projects: ProjectSummary[] }>(`/api/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    request<{ projects: ProjectSummary[] }>(
+      `/api/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+    ),
 
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
 
-  createProject: (payload: { name?: string; client_name?: string; request_text?: string }) =>
+  createProject: (payload: {
+    name?: string;
+    client_name?: string;
+    request_text?: string;
+  }) =>
     request<Project & { diagnostic?: Diagnostic }>("/api/projects", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  createSample: () => request<Project & { diagnostic?: Diagnostic }>("/api/projects/sample", { method: "POST" }),
+  createSample: () =>
+    request<Project & { diagnostic?: Diagnostic }>("/api/projects/sample", {
+      method: "POST",
+    }),
 
-  updateProject: (id: string, payload: { name?: string; client_name?: string; client_budget_inr?: number }) =>
-    request<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  updateProject: (
+    id: string,
+    payload: {
+      name?: string;
+      client_name?: string;
+      client_budget_inr?: number;
+    },
+  ) =>
+    request<Project>(`/api/projects/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: "DELETE" }),
+  deleteProject: (id: string) =>
+    request<void>(`/api/projects/${id}`, { method: "DELETE" }),
 
   analyzeRequest: (id: string, text: string) =>
-    request<Project & { diagnostic?: Diagnostic }>(`/api/projects/${id}/request`, {
-      method: "POST",
-      body: JSON.stringify({ text }),
+    request<Project & { diagnostic?: Diagnostic }>(
+      `/api/projects/${id}/request`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      },
+    ),
+
+  clearRequest: (projectId: string) =>
+    request<Project>(`/api/projects/${projectId}/request`, {
+      method: "DELETE",
     }),
 
   reanalyze: (id: string) =>
-    request<Project & { diagnostic?: Diagnostic }>(`/api/projects/${id}/reanalyze`, { method: "POST" }),
+    request<Project & { diagnostic?: Diagnostic }>(
+      `/api/projects/${id}/reanalyze`,
+      { method: "POST" },
+    ),
 
   updateRequirement: (id: string, payload: Record<string, unknown>) =>
-    request(`/api/requirements/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+    request(`/api/requirements/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  addQuestion: (projectId: string, payload: { text: string; field?: string; priority?: number }) =>
-    request(`/api/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify(payload) }),
+  addQuestion: (
+    projectId: string,
+    payload: { text: string; field?: string; priority?: number },
+  ) =>
+    request(`/api/projects/${projectId}/questions`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   updateQuestion: (id: string, payload: Record<string, unknown>) =>
-    request(`/api/questions/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+    request(`/api/questions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  deleteQuestion: (id: string) => request<void>(`/api/questions/${id}`, { method: "DELETE" }),
+  deleteQuestion: (id: string) =>
+    request<void>(`/api/questions/${id}`, { method: "DELETE" }),
 
   addResponse: (projectId: string, text: string) =>
     request<{
@@ -93,10 +146,19 @@ export const api = {
       engine: string;
       ai_status: string;
       project: Project;
-    }>(`/api/projects/${projectId}/responses`, { method: "POST", body: JSON.stringify({ text }) }),
+    }>(`/api/projects/${projectId}/responses`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
 
-  resolveConflict: (id: string, choice: "keep_previous" | "accept_new" | "later") =>
-    request(`/api/conflicts/${id}/resolve`, { method: "POST", body: JSON.stringify({ choice }) }),
+  resolveConflict: (
+    id: string,
+    choice: "keep_previous" | "accept_new" | "later",
+  ) =>
+    request(`/api/conflicts/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ choice }),
+    }),
 
   decideScope: (id: string, decision: "yes" | "no" | "later") =>
     request<{ project: Project }>(`/api/scope-changes/${id}/decision`, {
@@ -105,20 +167,42 @@ export const api = {
     }),
 
   addPricing: (projectId: string, payload: Record<string, unknown>) =>
-    request(`/api/projects/${projectId}/pricing`, { method: "POST", body: JSON.stringify(payload) }),
+    request(`/api/projects/${projectId}/pricing`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   updatePricing: (id: string, payload: Record<string, unknown>) =>
-    request(`/api/pricing/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+    request(`/api/pricing/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  deletePricing: (id: string) => request<void>(`/api/pricing/${id}`, { method: "DELETE" }),
+  deletePricing: (id: string) =>
+    request<void>(`/api/pricing/${id}`, { method: "DELETE" }),
 
   setBudget: (projectId: string, budget_inr: number | null) =>
-    request(`/api/projects/${projectId}/budget`, { method: "PUT", body: JSON.stringify({ budget_inr }) }),
+    request(`/api/projects/${projectId}/budget`, {
+      method: "PUT",
+      body: JSON.stringify({ budget_inr }),
+    }),
 
   optimize: (projectId: string) =>
-    request<OptimizeResult>(`/api/projects/${projectId}/optimize`, { method: "POST" }),
+    request<OptimizeResult>(`/api/projects/${projectId}/optimize`, {
+      method: "POST",
+    }),
 
-  updateBrief: (projectId: string, sections: Record<string, unknown>, edited_fields: string[]) =>
+  applyOptimization: (projectId: string, revision: string) =>
+    request<Project>(`/api/projects/${projectId}/optimize/apply`, {
+      method: "POST",
+      body: JSON.stringify({ revision }),
+    }),
+
+  updateBrief: (
+    projectId: string,
+    sections: Record<string, unknown>,
+    edited_fields: string[],
+  ) =>
     request(`/api/projects/${projectId}/brief`, {
       method: "PATCH",
       body: JSON.stringify({ sections, edited_fields }),
@@ -134,18 +218,35 @@ export const api = {
     }),
 
   compareVersions: (projectId: string, versionId: string, against?: string) =>
-    request<{ base: unknown; target: unknown; diff: { added: string[]; removed: string[]; changed: { key: string; from: string; to: string }[] } }>(
+    request<{
+      base: unknown;
+      target: unknown;
+      diff: {
+        added: string[];
+        removed: string[];
+        changed: { key: string; from: string; to: string }[];
+      };
+    }>(
       `/api/projects/${projectId}/versions/${versionId}/compare${against ? `?against=${against}` : ""}`,
     ),
 
   restoreVersion: (projectId: string, versionId: string) =>
-    request(`/api/projects/${projectId}/versions/${versionId}/restore`, { method: "POST" }),
+    request(`/api/projects/${projectId}/versions/${versionId}/restore`, {
+      method: "POST",
+    }),
 
   addDeliverable: (projectId: string, text: string) =>
-    request(`/api/projects/${projectId}/deliverables`, { method: "POST", body: JSON.stringify({ text }) }),
+    request(`/api/projects/${projectId}/deliverables`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
 
   updateDeliverable: (id: string, payload: Record<string, unknown>) =>
-    request(`/api/deliverables/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+    request(`/api/deliverables/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  deleteDeliverable: (id: string) => request<void>(`/api/deliverables/${id}`, { method: "DELETE" }),
+  deleteDeliverable: (id: string) =>
+    request<void>(`/api/deliverables/${id}`, { method: "DELETE" }),
 };

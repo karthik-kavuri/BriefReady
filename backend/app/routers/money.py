@@ -1,13 +1,17 @@
 """Feature-wise pricing and the 0/1 knapsack budget optimiser."""
+
 from __future__ import annotations
+
+import hashlib
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import PricingFeature, Project
-from app.schemas import BudgetIn, PricingCreate, PricingUpdate
-from app.serializers import pricing as ser_pricing
+from app.schemas import BudgetIn, PricingCreate, PricingUpdate, OptimizeApply
+from app.serializers import pricing as ser_pricing, workspace_payload
 from app.services import workspace
 from app.services.knapsack import Item, optimize
 from app.session import AnonSession, get_project, get_session
@@ -35,6 +39,8 @@ def add_pricing(
     )
     db.add(row)
     db.commit()
+    db.refresh(project)
+    workspace.refresh_brief(db, project)
     return ser_pricing(row)
 
 
@@ -57,6 +63,11 @@ def update_pricing(
     if payload.priority is not None:
         row.priority = payload.priority
     if payload.included is not None:
+        if row.essential and not payload.included:
+            raise HTTPException(
+                status_code=409,
+                detail="Mark this feature optional before excluding it.",
+            )
         row.included = payload.included
     if payload.description is not None:
         row.description = payload.description[:600]
@@ -75,8 +86,10 @@ def delete_pricing(
     db: Session = Depends(get_db),
 ):
     row = owned(db, PricingFeature, pricing_id, session)
+    project = db.get(Project, row.project_id)
     db.delete(row)
     db.commit()
+    workspace.refresh_brief(db, project)
     return None
 
 
@@ -102,8 +115,11 @@ def run_optimizer(
 ):
     rows = project.pricing
     essential_total = sum(r.price_paise for r in rows if r.essential)
-    optional = [Item(name=r.name, cost=r.price_paise, value=max(1, min(5, r.priority)))
-                for r in rows if not r.essential]
+    optional = [
+        Item(name=r.name, cost=r.price_paise, value=max(1, min(5, r.priority)))
+        for r in rows
+        if not r.essential
+    ]
     current_total = sum(r.price_paise for r in rows if r.included)
 
     try:
@@ -117,8 +133,50 @@ def run_optimizer(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return {
+        "revision": pricing_revision(project),
         **result.as_dict(),
         "current_total_paise": current_total,
         "feature_count": len(rows),
         "optional_count": len(optional),
     }
+
+
+def pricing_revision(project: Project) -> str:
+    data = {
+        "budget": project.client_budget_paise,
+        "features": sorted(
+            [
+                (r.id, r.name, r.price_paise, r.essential, r.included, r.priority)
+                for r in project.pricing
+            ]
+        ),
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+@router.post("/projects/{project_id}/optimize/apply")
+def apply_optimizer(
+    payload: OptimizeApply,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    # Reserve the SQLite writer before validating the multi-feature operation.
+    db.rollback()
+    if db.bind.dialect.name == "sqlite":
+        from sqlalchemy import text
+
+        db.execute(text("BEGIN IMMEDIATE"))
+    db.refresh(project)
+    if payload.revision != pricing_revision(project):
+        raise HTTPException(
+            status_code=409, detail="Prices or budget changed. Run the optimizer again."
+        )
+    result = run_optimizer(project=project, db=db)
+    if not result["feasible"]:
+        raise HTTPException(status_code=409, detail=result["reason"])
+    selected = set(result["selected"])
+    for row in project.pricing:
+        row.included = row.essential or row.name in selected
+    db.commit()
+    workspace.refresh_brief(db, project)
+    return workspace_payload(db, project)

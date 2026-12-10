@@ -4,8 +4,7 @@ The application is two services: a Next.js frontend and a FastAPI backend with a
 SQLite database. The frontend proxies `/api/*` to the backend server-side, so the
 browser only needs to reach the frontend origin.
 
-**Status:** no public deployment was created for this round because no hosting
-credentials were provided. The local production build and both services were verified.
+**Status:** the Vercel CLI is signed in. Railway is connected and the public repository is https://github.com/karthik-kavuri/BriefReady. Backend source publication and deployment verification are in progress. The local production build and review services were verified.
 The container path below is ready but was not built here (Docker is not installed on
 this machine).
 
@@ -61,6 +60,8 @@ The session cookie is first-party because of the Next rewrite; no CORS is needed
 | `GEMINI_API_KEY` | empty | Server-side only. Empty → rules-only mode. |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | Recorded as `analysis_model` on each project. |
 | `AI_ENABLED` | `true` | Set `false` to force deterministic mode even with a key. |
+| `GEMINI_TIMEOUT_SECONDS` | `6` | Per provider attempt. Failed attempts fall back to rules and disclose the failure. |
+| `NEXT_DIST_DIR` | `.next` | Optional frontend output directory for isolated local review. |
 | `MAX_REQUEST_CHARS` | `8000` | Request body cap. |
 | `RATE_LIMIT_PER_MINUTE` | `40` | In-process limiter; per worker. |
 | `BACKEND_URL` | `http://127.0.0.1:8000` | Frontend-only setting for the `/api` rewrite. |
@@ -82,3 +83,13 @@ Confirm:
 - [ ] `COOKIE_SECURE=true` with HTTPS.
 - [ ] Database file is on a persistent volume.
 - [ ] No `.env`, key or database file is committed.
+
+
+## Railway project prepared during deployment
+
+- Project `BriefReady`, ID `b005222c-c8a7-4e11-9c00-81b5423c9c4a`.
+- Production environment `8b0369bf-60d8-4295-b664-def817d0df86`.
+- API service `briefready-api`, ID `c7292f6d-70b0-4f4c-a3ae-10406be1432b`.
+- Persistent 500 MB volume mounted at `/data`.
+- Repository backend root `/backend`, Dockerfile `Dockerfile`, health check `/api/health`.
+- The cloud API starts without a Gemini key until server-side provider configuration is supplied. Its deterministic mode remains available.

@@ -182,6 +182,7 @@ class ClientResponse(Base):
     seq: Mapped[int] = mapped_column(Integer, default=1)
     text: Mapped[str] = mapped_column(Text)
     summary: Mapped[str] = mapped_column(Text, default="")
+    analysis_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     project: Mapped[Project] = relationship(back_populates="responses")
@@ -230,6 +231,7 @@ class ScopeChange(Base):
     price_impact_paise: Mapped[int] = mapped_column(Integer, default=0)
     decision: Mapped[str] = mapped_column(String(16), default="pending")  # pending | yes | no | later
     applied: Mapped[bool] = mapped_column(Boolean, default=False)
+    applied_cost_delta: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

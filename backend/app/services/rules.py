@@ -468,10 +468,6 @@ def extract(text: str) -> Extraction:
         seen["definition_of_done"] = _missing("definition_of_done", "Definition of done",
                                               "The request does not define when the project counts as finished.")
 
-    # ---- exclusions remove their follow-up questions -------------------
-    if "Google login" in ex.excluded:
-        seen.pop("Google login", None)
-
     ex.findings = list(seen.values())
     # Stable ordering: confirmed, unclear, excluded, missing.
     order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}

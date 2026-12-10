@@ -1,77 +1,65 @@
-# Round 2 report — BriefReady
+# BriefReady Round 2 implementation report
 
-Solo participant: **Kavuri Karthik** (Team Nexus).
-Round 2 window: implementation and verification of the Round 1 design.
+Kavuri Karthik · Team Nexus · Solo participant
 
----
+Review date 10 December 2026.
 
-## 1. What was promised vs what shipped
+## Product outcome
 
-| Round 1 promise | Round 2 reality |
-| --- | --- |
-| Paste → Confirmed/Unclear/Missing with quotes | Shipped. Exact substring + offsets for every evidence-bearing item; missing decisions have no quote by design. |
-| Smart clarification checklist | Shipped. Findings generate prioritised questions; edits/priority/hide/delete/copy; answers are matched back with their evidence. |
-| Response history | Shipped. Full replies stored separately from requests and brief versions; answers and scope decisions link to the response that caused them. |
-| Individual scope decisions | Shipped. Add/remove proposals each need Yes / No / Review later; nothing auto-applies. |
-| Conflict handling | Shipped and broadened. Budget, deadline and payment-provider contradictions open a conflict; the old fact is retained until resolved. |
-| Editable brief + deliverables checklist | Shipped. Manual edits are marked; unconfirmed items stay "To be confirmed"; checklist separates client-confirmed from proposed. |
-| Immutable approved versions | Shipped. Approve freezes a snapshot; later replies only update the draft; compare/restore available. |
-| 0/1 knapsack optimiser | Shipped. Essential reserved, optional selected by priority value, deterministic tie-breaks, explicit Apply. |
-| AI validation pipeline | Shipped. Evidence gate + semantic gate; AI can only add verified items; provider failure falls back to rules and reports it honestly. |
-| Next.js + FastAPI + SQLite + migrations | Shipped. Alembic migration, WAL, foreign keys, integer paise. |
-| Privacy and password-free access | Shipped differently. No login; anonymous HttpOnly session, server-side isolation, warning before pasting secrets. Automatic secret redaction was **not** added because redacting the source would break the evidence guarantee — the warning and explicit non-storage of credentials are the safer trade-off. |
-| 30-case labelled benchmark, 3-user study | **Not done.** Replaced honestly with a 69-test invariant suite and 12 unseen-domain extraction cases. No fabricated F1 or satisfaction numbers. |
-| Public deployed link | **Not done.** No host credentials. Docker and Render/Vercel steps are documented; local production build is verified. |
+The application accepts a client message without login or mandatory project naming. It creates a project, displays evidence-linked confirmed, unclear and missing findings, generates questions and immediately provides a draft brief and deliverables checklist. The existing Next.js, FastAPI and SQLite architecture was retained.
 
-### Additions beyond the plan
+The frontend now uses a light canvas with periwinkle actions, mint confirmation, amber uncertainty, rose missing decisions, lavender review prompts and turquoise budget panels. The first screen prioritizes pasting a request. Analytics appear only when project data exists.
 
-- **Overview tab** with confirmed/unclear/missing counts, project health, key facts and next action.
-- **Session proxy**: the Next `/api` rewrite keeps the cookie first-party; no CORS in the browser.
-- **Same-field question dedupe** and **contextual question wording** ("You said 'quickly'…").
-- **Deliverable-list handling**: "deliverables should include…" is treated as clarification; an explicit "Add X" still requires a decision.
-- **Question retirement**: accepting removal of the admin dashboard hides the admin-scope question it created.
-- **Version compare/restore** and stale-draft protection for manual edits.
-- **Docker packaging** (`Dockerfile` ×2, `docker-compose.yml`) with a persistent volume.
-- **Engine provenance**: the exact analysis model (or `rules-engine`) is stored and shown.
+## Implemented enhancements
 
----
+- Responsive sidebar, breadcrumbs, recent-project switching and searchable command palette with Cmd/Ctrl + K and keyboard selection.
+- Dashboard with actual project counts, requirement states, question progress, pending decisions, estimates and recent client responses.
+- Resizable source and findings panels, keyboard-accessible resize control, exact phrase highlighting and source references to request snapshots and later replies.
+- Searchable clarification, editable questions and priorities, evidence-linked answers, independent scope decisions, visible deferred proposals and conflict resolution.
+- Response history with retained answer summaries, new-question records, filters, source text, linked decisions and actual applied estimate deltas.
+- Editable feature estimates, integer-paise 0/1 knapsack recommendations, animated budget comparison and explicit application.
+- Atomic multi-feature optimizer application with revision checking. Changed prices or budget invalidate an earlier recommendation. Essential entries require reclassification before exclusion.
+- Rich-text brief editing using Tiptap, safe React document rendering, preview, copying, browser print/save-as-PDF and a source evidence panel.
+- Separate editable deliverables with completion status, search, copy and origin labels.
+- Approved snapshots with preview, search, comparison, copying and restore to a working draft.
+- Manual document edits survive later responses and show a stale-draft warning for review.
+- Immutable source quotations survive request replacement. Later client answers remain available.
+- Additive migration retaining response analysis and actual cost deltas, with existing rows preserved.
+- Input caps, reduced-motion styles, focus feedback, loading states and server-side AI keys.
 
-## 2. Verification performed
+## Verification
 
-- `pytest -q`: **69 passed** (10 Dec 2026).
-- `npx tsc --noEmit`: clean.
-- `npm run build`: production build succeeds (5 routes).
-- Browser smoke test: paste → analyse → click through Request/Clarification/Costs/Brief; response processing; Yes/No/Later; budget conflict; optimiser apply; brief approval.
-- API-level full scenario on a fresh project: answers updated the brief (budget, deadline, content, hosting), conflict held the old budget until accepted, optimiser selected features under budget.
-- Session isolation: second client gets `404` for read/patch/delete/optimise.
-- Evidence: 28/28 evidence-bearing claims on 12 unseen requests had exact quotes and correct offsets.
+108 backend tests pass. The frontend passes TypeScript checks and a production build including lint. Thirty authored requests carry passing focal classification labels and exact-evidence assertions. These tests do not establish a complete extraction F1 score.
 
-Not verified: live Gemini calls (no key), public deployment, physical mobile devices, load behaviour.
+Browser checks exercised evidence selection, immediate brief availability, rich-text saving, response matching, independent Yes/No/Later decisions, budget conflict resolution, optimization and application. The review database survived API restart. Screenshots are genuine captures under `docs/screenshots/`.
 
----
+The configured Gemini model was verified through the account model list. A live extraction attempt timed out. The application used and disclosed the rules fallback. Successful live model generation remains unverified.
 
-## 3. Three improvements for Round 3
+## Differences from the Round 1 proposal
 
-1. **Measure quality, not just invariants.** Build a 30–50 case human-labelled set across negation, conditionals, conflicts, non-English/transliterated requests and deliverable lists. Report exact-quote precision/recall, extraction F1 by field, AI acceptance/rejection rates and time-to-brief. Store per-response model/attempt metadata instead of only the latest project-level model.
-2. **Make persistence and delivery production-grade.** Move to Postgres (or a disk-backed host), add automated backups, deploy the frontend + API, add Playwright end-to-end tests and CI, and verify restore after redeploy. Add an uptime/health probe and structured request logs without client text.
-3. **Close the loop with the client.** Add a shareable, capability-scoped approval link (read the brief, answer questions, approve), an audit log of who changed what, retention/deletion controls, and optional redaction for pasted secrets. Explore team collaboration and export formats after the solo workflow is measured.
+The frameworks and single-user session model remain in place. Tiptap adds formatted document editing. Deterministic extraction provides an available fallback when AI is unavailable. The light frontend replaces the supplied dark interface. Response metadata and cost deltas now persist through an additive migration. Browser print handles user-controlled PDF saving.
 
----
+A public backend requires persistent storage. The Vercel CLI is signed in, while a persistent backend hosting connection remains pending. The repository currently has no configured remote. Public website and repository links are therefore pending.
 
-## 4. Individual contribution and AI disclosure
+## Partially implemented and planned areas
 
-**Individual contribution (solo):** product decisions, schema and migration, backend
-services (rules, evidence, hybrid merge, questions, pricing, knapsack, conflicts,
-versions), API design, all frontend screens and components, visual design, tests,
-browser verification and documentation.
+- Semantic validation uses evidence checks, modifier rules and schema validation. It does not prove that every valid quotation entails the model's interpretation.
+- The optimizer has a dependency-checking extension, but dependency authoring and a project-level dependency graph remain future work.
+- Rich-text editing and immutable snapshot comparison work. Reconciliation after manual edits currently offers rebuilding the draft or retaining the edits. A field-by-field merge remains future work.
+- Source snapshots survive request clearing. Full retention policy controls and automatic secret redaction remain future work.
+- In-process rate limiting and state-changing endpoint guards are present. Distributed rate limiting and comprehensive concurrent-write testing remain future work.
+- Physical-device testing, independent user testing and an independently labelled extraction benchmark remain pending.
 
-**AI assistance:** an AI coding assistant was used inside the build environment for
-implementation support, code review and documentation drafting. Every change was run
-against the test suite and reviewed before being kept. The runtime application calls
-Gemini only when an operator supplies `GEMINI_API_KEY`; its output is never trusted
-directly — quotes must exist verbatim in the source and negation/conditional wording can
-only downgrade a claim. If Gemini is unavailable, the deterministic engine completes the
-request and the API reports the failure rather than fabricating a result.
+## Three substantive Round 3 improvements
 
-No screenshots, test results, commit history, user feedback or deployment links were
-fabricated for this report.
+1. Requirement dependency intelligence that detects prerequisites, incompatible choices and blocked features, with explicit impact explanations.
+2. Acceptance-criteria and test traceability that keeps suggested criteria visibly proposed until confirmed and connects requirements to verification steps.
+3. A scope and budget simulator that compares several saved alternatives and previews dependency, deliverable and cost consequences before applying a scenario.
+
+## Contributions and assistance
+
+Kavuri Karthik is the named solo participant and supplied the project requirements, PDF and existing repository. The supplied prompt describes the initial version as created with Antigravity. Earlier work cannot be independently attributed from this review. Codex performed this enhancement pass, including code inspection, implementation changes, tests, browser checks and documentation. The supplied Round 1 deck discloses ChatGPT assistance with research synthesis, interface concepts and drafting.
+
+Runtime Gemini is an external service when enabled. Frontend dependencies include Next.js, React, Tailwind, Radix UI, Lucide and Tiptap. Backend dependencies include FastAPI, SQLAlchemy, Pydantic, Alembic and HTTPX. Their respective licenses apply. An application repository license has yet to be selected by the project owner.
+
+No competition form was submitted. No history was backdated and no public deployment or user-study result is claimed.

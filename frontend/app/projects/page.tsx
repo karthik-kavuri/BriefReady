@@ -7,12 +7,22 @@ import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectSummary } from "@/lib/types";
 import { cn, compactInr, timeAgo } from "@/lib/utils";
-import { Badge, Button, Card, Input, Progress, Skeleton } from "@/components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Progress,
+  Skeleton,
+} from "@/components/ui/primitives";
 import { EmptyState, SearchField } from "@/components/bits";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 
-const STATUS_LABEL: Record<string, { label: string; tone: "neutral" | "accent" | "warn" }> = {
+const STATUS_LABEL: Record<
+  string,
+  { label: string; tone: "neutral" | "accent" | "warn" }
+> = {
   draft: { label: "Draft", tone: "neutral" },
   analyzed: { label: "Analysed", tone: "neutral" },
   clarifying: { label: "Clarifying", tone: "warn" },
@@ -49,10 +59,16 @@ export default function ProjectsPage() {
   const create = async () => {
     setCreating(true);
     try {
-      const p = await api.createProject({ name: name.trim() || "Untitled project" });
+      const p = await api.createProject({
+        name: name.trim() || "Untitled project",
+      });
       router.push(`/projects/${p.id}`);
     } catch (e) {
-      push({ title: "Could not create project", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not create project",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
       setCreating(false);
     }
   };
@@ -63,28 +79,48 @@ export default function ProjectsPage() {
       await api.deleteProject(deleting.id);
       push({ title: "Project deleted", tone: "success" });
       setDeleting(null);
+      window.dispatchEvent(new Event("briefready:projects-changed"));
       load(query);
     } catch (e) {
-      push({ title: "Could not delete", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not delete",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6 lg:px-8">
+    <div className="page-enter mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10">
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-2xs uppercase tracking-[0.16em] text-faint">Workspace</p>
-          <h1 className="mt-1 text-[22px] font-semibold tracking-tight">Projects</h1>
+          <p className="text-2xs uppercase tracking-[0.16em] text-faint">
+            Workspace
+          </p>
+          <h1 className="mt-1 text-[32px] font-semibold tracking-tight">
+            Your projects
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            Every request, decision and agreed detail in one place.
+          </p>
         </div>
         <div className="flex items-center gap-2">
-          <SearchField value={query} onChange={setQuery} placeholder="Search projects" className="w-56" />
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Search projects"
+            className="w-56"
+          />
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button variant="primary">
                 <Plus className="h-3.5 w-3.5" /> New project
               </Button>
             </DialogTrigger>
-            <DialogContent title="New project" description="Name it now, paste the client request next.">
+            <DialogContent
+              title="New project"
+              description="Name it now, paste the client request next."
+            >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -100,7 +136,11 @@ export default function ProjectsPage() {
                   maxLength={200}
                 />
                 <div className="flex justify-end gap-2">
-                  <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setOpen(false)}
+                  >
                     Cancel
                   </Button>
                   <Button type="submit" variant="primary" loading={creating}>
@@ -141,14 +181,20 @@ export default function ProjectsPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((p) => {
-            const status = STATUS_LABEL[p.status] ?? { label: p.status, tone: "neutral" as const };
+            const status = STATUS_LABEL[p.status] ?? {
+              label: p.status,
+              tone: "neutral" as const,
+            };
             return (
-              <Card key={p.id} className="group card-hover flex flex-col p-4">
+              <Card key={p.id} className="group card-hover flex flex-col p-6">
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/projects/${p.id}`} className="min-w-0 flex-1">
-                    <p className="truncate text-[13.5px] font-medium text-ink group-hover:text-accent">{p.name}</p>
+                    <p className="truncate text-[13.5px] font-medium text-ink group-hover:text-accent">
+                      {p.name}
+                    </p>
                     <p className="mt-0.5 truncate text-[11px] text-faint">
-                      {p.client_name || "No client name"} · updated {timeAgo(p.updated_at)}
+                      {p.client_name || "No client name"} · updated{" "}
+                      {timeAgo(p.updated_at)}
                     </p>
                   </Link>
                   <Badge tone={status.tone}>{status.label}</Badge>
@@ -156,26 +202,34 @@ export default function ProjectsPage() {
 
                 <div className="mt-3 grid grid-cols-3 gap-2 border-y border-line/70 py-2.5">
                   <div>
-                    <p className="mono text-[13px] text-accent">{p.stats.confirmed_count}</p>
+                    <p className="mono text-[13px] text-accent">
+                      {p.stats.confirmed_count}
+                    </p>
                     <p className="text-[10px] text-faint">confirmed</p>
                   </div>
                   <div>
-                    <p className="mono text-[13px] text-warn">{p.stats.unresolved_count}</p>
+                    <p className="mono text-[13px] text-warn">
+                      {p.stats.unresolved_count}
+                    </p>
                     <p className="text-[10px] text-faint">open</p>
                   </div>
                   <div>
-                    <p className="mono text-[13px] text-ink">{compactInr(p.stats.estimated_total_paise)}</p>
+                    <p className="mono text-[13px] text-ink">
+                      {compactInr(p.stats.estimated_total_paise)}
+                    </p>
                     <p className="text-[10px] text-faint">estimate</p>
                   </div>
                 </div>
 
                 <div className="mt-3 flex items-center gap-2">
                   <Progress value={p.stats.progress} className="flex-1" />
-                  <span className="mono text-[10px] text-faint">{p.stats.progress}%</span>
+                  <span className="mono text-[10px] text-faint">
+                    {p.stats.progress}%
+                  </span>
                   <button
                     onClick={() => setDeleting(p)}
                     className={cn(
-                      "rounded p-1 text-faint opacity-0 transition-opacity hover:bg-danger/10 hover:text-danger",
+                      "rounded p-2 text-faint transition-opacity hover:bg-danger/10 hover:text-danger",
                       "group-hover:opacity-100 focus-visible:opacity-100",
                     )}
                     aria-label={`Delete ${p.name}`}

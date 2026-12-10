@@ -1,39 +1,86 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {
-  Check, ChevronsDownUp, ChevronsUpDown, Coins, Plus, Sparkles, Trash2, Wallet,
+  Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Coins,
+  Plus,
+  Sparkles,
+  Trash2,
+  Wallet,
 } from "lucide-react";
+import {
+  BudgetChart,
+  CountUp,
+} from "@/components/workspace-charts";
 import { api } from "@/lib/api";
 import type { OptimizeResult, PricingFeature, Project } from "@/lib/types";
 import { cn, inr } from "@/lib/utils";
-import { Badge, Button, Card, Input, SectionLabel } from "@/components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  SectionLabel,
+} from "@/components/ui/primitives";
 import { Alert, EmptyState, SearchField } from "@/components/bits";
 import { useToast } from "@/components/ui/toast";
 
-export function CostsTab({ project, onChange }: { project: Project; onChange: (p: Project) => void }) {
+const FeatureBreakdown = dynamic(
+  () => import("@/components/analytics-charts").then((m) => m.FeatureBreakdown),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        className="h-56 animate-pulse rounded-2xl bg-raised"
+        aria-label="Loading feature breakdown"
+      />
+    ),
+  },
+);
+
+export function CostsTab({
+  project,
+  onChange,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+}) {
   const { push } = useToast();
   const [budget, setBudget] = React.useState(
-    project.budget_paise ? String(Math.round(project.budget_paise / 100)) : "",
+    project.budget_paise !== null
+      ? String(Math.round(project.budget_paise / 100))
+      : "",
   );
   const [query, setQuery] = React.useState("");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [result, setResult] = React.useState<OptimizeResult | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
-  const [draft, setDraft] = React.useState({ name: "", price_inr: "", essential: false });
+  const [draft, setDraft] = React.useState({
+    name: "",
+    price_inr: "",
+    essential: false,
+  });
 
   const features = project.pricing.filter((f) => {
     const s = query.trim().toLowerCase();
     if (!s) return true;
-    return [f.name, f.description, f.reason].join(" ").toLowerCase().includes(s);
+    return [f.name, f.description, f.reason]
+      .join(" ")
+      .toLowerCase()
+      .includes(s);
   });
 
   const refresh = async () => onChange(await api.getProject(project.id));
 
   const saveBudget = async () => {
-    const value = budget.trim() === "" ? null : Number(budget.replace(/[^\d.]/g, ""));
-    if (value !== null && Number.isNaN(value)) {
+    const value =
+      budget.trim() === "" ? null : Number(budget.replace(/,/g, ""));
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
       push({ title: "Enter a number for the budget", tone: "error" });
       return;
     }
@@ -41,9 +88,19 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
       await api.setBudget(project.id, value);
       await refresh();
       setResult(null);
-      push({ title: value === null ? "Budget cleared" : `Budget set to ${inr(value * 100)}`, tone: "success" });
+      push({
+        title:
+          value === null
+            ? "Budget cleared"
+            : `Budget set to ${inr(value * 100)}`,
+        tone: "success",
+      });
     } catch (e) {
-      push({ title: "Could not save budget", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not save budget",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     }
   };
 
@@ -54,11 +111,17 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
       setResult(res);
       push({
         title: res.feasible ? "Recommendation ready" : "Cannot optimise yet",
-        description: res.feasible ? "Review it before applying — nothing changes automatically." : res.reason,
+        description: res.feasible
+          ? "Review it before applying — nothing changes automatically."
+          : res.reason,
         tone: res.feasible ? "success" : "info",
       });
     } catch (e) {
-      push({ title: "Optimiser failed", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Optimiser failed",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -68,16 +131,12 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
     if (!result?.feasible) return;
     setBusy(true);
     try {
-      const selected = new Set(result.selected);
-      await Promise.all(
-        project.pricing
-          .filter((f) => !f.essential)
-          .map((f) => api.updatePricing(f.id, { included: selected.has(f.name) })),
-      );
-      await refresh();
+      onChange(await api.applyOptimization(project.id, result.revision));
+      setResult(null);
       push({
         title: "Recommendation applied",
-        description: "Optional features were included or excluded to match the recommendation.",
+        description:
+          "Optional features were included or excluded to match the recommendation.",
         tone: "success",
       });
     } catch {
@@ -87,6 +146,14 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
     }
   };
 
+  React.useEffect(() => {
+    setResult(null);
+  }, [project.pricing, project.budget_paise]);
+  React.useEffect(() => {
+    setBudget(
+      project.budget_paise === null ? "" : String(project.budget_paise / 100),
+    );
+  }, [project.budget_paise]);
   const t = project.totals;
   const over = t.over_budget_paise ?? 0;
 
@@ -103,8 +170,21 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
         />
       </div>
 
-      <Card className="p-4">
-        <div className="flex flex-wrap items-end gap-3">
+      <Card className="bg-[#e6f1f0] p-6">
+        <h2 className="section-heading mb-5">Make room for what matters.</h2>
+        <BudgetChart
+          essential={project.pricing
+            .filter((f) => f.essential && f.included)
+            .reduce((n, f) => n + f.price_paise, 0)}
+          optional={project.pricing
+            .filter((f) => !f.essential && f.included)
+            .reduce((n, f) => n + f.price_paise, 0)}
+          budget={t.budget_paise}
+          recommended={
+            result?.feasible ? result.optimized_total_paise : undefined
+          }
+        />
+        <div className="mt-6 flex flex-wrap items-end gap-3">
           <div className="min-w-[180px] flex-1">
             <SectionLabel>Client budget (INR)</SectionLabel>
             <div className="mt-1.5 flex items-center gap-2">
@@ -123,32 +203,60 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="primary" onClick={optimise} loading={busy}>
+            <Button
+              title="Reserve essential costs and maximize optional feature priority within the client budget."
+              variant="primary"
+              onClick={optimise}
+              loading={busy}
+            >
               <Sparkles className="h-3.5 w-3.5" /> Optimise budget
             </Button>
           </div>
-          <p className="max-w-md text-[11px] leading-relaxed text-faint">
-            The optimiser maximises the priority of selected optional features using 0/1 knapsack. Essential
-            features are never removed, and nothing is applied without your approval.
+          <p className="max-w-md text-[12px] leading-relaxed text-faint">
+            The optimiser maximises the priority of selected optional features
+            using 0/1 knapsack. Essential features are never removed, and
+            nothing is applied without your approval.
           </p>
         </div>
 
         {over > 0 ? (
           <Alert tone="danger" className="mt-3">
-            The included scope is {inr(over)} over the {inr(t.budget_paise)} budget. Exclude optional features or
-            renegotiate the scope — essential features stay in.
+            The included scope is {inr(over)} over the {inr(t.budget_paise)}{" "}
+            budget. Exclude optional features or renegotiate the scope —
+            essential features stay in.
           </Alert>
         ) : null}
       </Card>
 
       {result ? (
-        <Card className={cn("p-4", result.feasible ? "border-accent/25" : "border-warn/30")}>
+        <Card
+          className={cn(
+            "p-4",
+            result.feasible ? "border-accent/25" : "border-warn/30",
+          )}
+        >
+          <FeatureBreakdown
+            features={project.pricing}
+            onSelect={(id) => {
+              setOpen((o) => ({ ...o, [id]: true }));
+              requestAnimationFrame(() =>
+                document.getElementById(`pricing-${id}`)?.scrollIntoView({
+                  behavior: window.matchMedia(
+                    "(prefers-reduced-motion: reduce)",
+                  ).matches
+                    ? "instant"
+                    : "smooth",
+                  block: "center",
+                }),
+              );
+            }}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={result.feasible ? "accent" : "warn"}>
               {result.feasible ? "Recommendation" : "Not feasible"}
             </Badge>
-            <p className="text-[12.5px] text-ink">{result.reason}</p>
-            <span className="ml-auto mono text-[11px] text-faint">
+            <p className="text-[13px] text-ink">{result.reason}</p>
+            <span className="ml-auto mono text-[12px] text-faint">
               capacity {inr(result.capacity_paise)}
             </span>
           </div>
@@ -157,22 +265,36 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
             <>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <div className="rounded-lg border border-line bg-bg/40 p-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-faint">Optimised total</p>
-                  <p className="mono mt-1 text-[15px] text-ink">{inr(result.optimized_total_paise)}</p>
+                  <p className="text-[12px] uppercase tracking-wider text-faint">
+                    Optimised total
+                  </p>
+                  <p className="mono mt-1 text-[15px] text-ink">
+                    {inr(result.optimized_total_paise)}
+                  </p>
                 </div>
                 <div className="rounded-lg border border-line bg-bg/40 p-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-faint">Savings vs current</p>
-                  <p className="mono mt-1 text-[15px] text-accent">{inr(result.savings_paise)}</p>
+                  <p className="text-[12px] uppercase tracking-wider text-faint">
+                    Savings vs current
+                  </p>
+                  <p className="mono mt-1 text-[15px] text-accent">
+                    {inr(result.savings_paise)}
+                  </p>
                 </div>
                 <div className="rounded-lg border border-line bg-bg/40 p-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-faint">Left in budget</p>
-                  <p className="mono mt-1 text-[15px] text-ink">{inr(result.remaining_paise)}</p>
+                  <p className="text-[12px] uppercase tracking-wider text-faint">
+                    Left in budget
+                  </p>
+                  <p className="mono mt-1 text-[15px] text-ink">
+                    {inr(result.remaining_paise)}
+                  </p>
                 </div>
               </div>
 
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-faint">Selected</p>
+                  <p className="text-[12px] uppercase tracking-wider text-faint">
+                    Selected
+                  </p>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {result.selected.length ? (
                       result.selected.map((n) => (
@@ -181,44 +303,61 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-[11.5px] text-faint">No optional features fit.</span>
+                      <span className="text-[12px] text-faint">
+                        No optional features fit.
+                      </span>
                     )}
                   </div>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-faint">Deferred</p>
+                  <p className="text-[12px] uppercase tracking-wider text-faint">
+                    Deferred
+                  </p>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {result.deferred.length ? (
                       result.deferred.map((n) => <Badge key={n}>{n}</Badge>)
                     ) : (
-                      <span className="text-[11.5px] text-faint">Nothing deferred.</span>
+                      <span className="text-[12px] text-faint">
+                        Nothing deferred.
+                      </span>
                     )}
                   </div>
                 </div>
               </div>
 
               {result.notes.length ? (
-                <p className="mt-2 text-[11px] text-faint">{result.notes.join(" ")}</p>
+                <p className="mt-2 text-[12px] text-faint">
+                  {result.notes.join(" ")}
+                </p>
               ) : null}
               {result.dependency_adjustments.length ? (
                 <ul className="mt-1.5 space-y-0.5">
                   {result.dependency_adjustments.map((n) => (
-                    <li key={n} className="text-[11px] text-warn">• {n}</li>
+                    <li key={n} className="text-[12px] text-warn">
+                      • {n}
+                    </li>
                   ))}
                 </ul>
               ) : null}
 
               <div className="mt-3 flex items-center gap-2">
-                <Button variant="secondary" onClick={applyRecommendation} loading={busy}>
+                <Button
+                  variant="secondary"
+                  onClick={applyRecommendation}
+                  loading={busy}
+                >
                   Apply this selection
                 </Button>
-                <span className="text-[11px] text-faint">Updates included/excluded flags only.</span>
+                <span className="text-[12px] text-faint">
+                  Updates included/excluded flags only.
+                </span>
               </div>
             </>
           ) : (
-            <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-              Essential features cost {inr(result.essential_total_paise)} against a budget of{" "}
-              {inr(project.totals.budget_paise)}. Renegotiate the budget or the scope before optimising.
+            <p className="mt-2 text-[12px] leading-relaxed text-muted">
+              Essential features cost {inr(result.essential_total_paise)}{" "}
+              against a budget of {inr(project.totals.budget_paise)}.
+              Renegotiate the budget or the scope before optimising.
             </p>
           )}
         </Card>
@@ -227,12 +366,25 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
           <Wallet className="h-3.5 w-3.5 text-faint" />
-          <h3 className="text-[12.5px] font-medium text-ink">Feature estimates</h3>
-          <span className="mono text-[11px] text-faint">{project.pricing.length}</span>
+          <h3 className="text-[13px] font-medium text-ink">
+            Feature estimates
+          </h3>
+          <span className="mono text-[12px] text-faint">
+            {project.pricing.length}
+          </span>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <SearchField value={query} onChange={setQuery} placeholder="Search features" className="w-44" />
-          <Button size="sm" variant="ghost" onClick={() => setAdding((a) => !a)}>
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Search features"
+            className="w-44"
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setAdding((a) => !a)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add feature
           </Button>
           <Button
@@ -245,9 +397,11 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
             }}
           >
             <ChevronsUpDown className="h-3.5 w-3.5" />
+            <span className="sr-only">Expand all features</span>
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setOpen({})}>
             <ChevronsDownUp className="h-3.5 w-3.5" />
+            <span className="sr-only">Collapse all features</span>
           </Button>
         </div>
       </div>
@@ -256,29 +410,39 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
         <Card className="p-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-[180px] flex-1">
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Feature</label>
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Feature
+              </label>
               <Input
                 autoFocus
                 value={draft.name}
-                onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, name: e.target.value }))
+                }
                 placeholder="e.g. Invoice generation"
               />
             </div>
             <div className="w-[130px]">
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Price (INR)</label>
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Price (INR)
+              </label>
               <Input
                 value={draft.price_inr}
-                onChange={(e) => setDraft((d) => ({ ...d, price_inr: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, price_inr: e.target.value }))
+                }
                 placeholder="5000"
                 inputMode="numeric"
                 className="mono"
               />
             </div>
-            <label className="flex h-9 items-center gap-2 text-[12px] text-muted">
+            <label className="flex h-9 items-center gap-2 text-[13px] text-muted">
               <input
                 type="checkbox"
                 checked={draft.essential}
-                onChange={(e) => setDraft((d) => ({ ...d, essential: e.target.checked }))}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, essential: e.target.checked }))
+                }
                 className="h-3.5 w-3.5 rounded border-line bg-panel accent-[rgb(var(--accent))]"
               />
               Essential
@@ -290,7 +454,7 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
                 try {
                   await api.addPricing(project.id, {
                     name: draft.name.trim(),
-                    price_inr: Number(draft.price_inr.replace(/[^\d.]/g, "") || 0),
+                    price_inr: Number(draft.price_inr.replace(/,/g, "") || 0),
                     essential: draft.essential,
                     priority: 3,
                   });
@@ -299,7 +463,11 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
                   setAdding(false);
                   push({ title: "Feature added", tone: "success" });
                 } catch (e) {
-                  push({ title: "Could not add feature", description: e instanceof Error ? e.message : "", tone: "error" });
+                  push({
+                    title: "Could not add feature",
+                    description: e instanceof Error ? e.message : "",
+                    tone: "error",
+                  });
                 }
               }}
             >
@@ -334,9 +502,10 @@ export function CostsTab({ project, onChange }: { project: Project; onChange: (p
         </div>
       )}
 
-      <p className="text-[11px] leading-relaxed text-faint">
-        Estimates are yours to edit, not market quotes. Removing work that has already been delivered may not
-        reduce an agreed fee. Nothing here changes a confirmed requirement.
+      <p className="text-[12px] leading-relaxed text-faint">
+        Estimates are yours to edit, not market quotes. Removing work that has
+        already been delivered may not reduce an agreed fee. Nothing here
+        changes a confirmed requirement.
       </p>
     </div>
   );
@@ -362,10 +531,19 @@ function Money({
           !tone && "text-ink",
         )}
       >
-        {value === null ? "—" : inr(Math.abs(value))}
+        {value === null ? (
+          "—"
+        ) : (
+          <>
+            <span className="sr-only">{inr(Math.abs(value))}</span>
+            <span aria-hidden="true">
+              ₹<CountUp value={Math.round(Math.abs(value) / 100)} />
+            </span>
+          </>
+        )}
       </p>
       {value !== null && value < 0 ? (
-        <p className="mt-1 text-[10.5px] text-danger">above budget</p>
+        <p className="mt-1 text-[12px] text-danger">above budget</p>
       ) : null}
     </Card>
   );
@@ -388,6 +566,10 @@ function FeatureRow({
   const [price, setPrice] = React.useState(String(feature.price_inr));
   const [saving, setSaving] = React.useState(false);
 
+  React.useEffect(
+    () => setPrice(String(feature.price_inr)),
+    [feature.price_inr],
+  );
   const patch = async (payload: Record<string, unknown>, message: string) => {
     setSaving(true);
     try {
@@ -395,7 +577,11 @@ function FeatureRow({
       onDone(await api.getProject(projectId));
       push({ title: message, tone: "success" });
     } catch (e) {
-      push({ title: "Could not update", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not update",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setSaving(false);
     }
@@ -403,46 +589,67 @@ function FeatureRow({
 
   return (
     <div
+      id={`pricing-${feature.id}`}
       className={cn(
         "overflow-hidden rounded-xl border bg-surface transition-colors",
         open ? "border-line-strong" : "border-line",
         !feature.included && "opacity-70",
       )}
     >
-      <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-3 text-left hover:bg-raised/30">
+      <button
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 p-3 text-left hover:bg-raised/30"
+      >
         <span
           className={cn(
             "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-            feature.included ? "border-accent/40 bg-accent/15" : "border-line bg-bg",
+            feature.included
+              ? "border-accent/40 bg-accent/15"
+              : "border-line bg-bg",
           )}
           aria-hidden
         >
-          {feature.included ? <Check className="h-2.5 w-2.5 text-accent" /> : null}
+          {feature.included ? (
+            <Check className="h-2.5 w-2.5 text-accent" />
+          ) : null}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[13px] font-medium text-ink">{feature.name}</span>
+            <span className="text-[14px] font-medium text-ink">
+              {feature.name}
+            </span>
             <Badge tone={feature.essential ? "neutral" : "info"}>
               {feature.essential ? "Essential" : "Optional"}
             </Badge>
             {feature.origin === "manual" ? <Badge>Manual</Badge> : null}
           </div>
           {!open ? (
-            <p className="mt-0.5 truncate text-[11px] text-faint">{feature.description}</p>
+            <p className="mt-0.5 truncate text-[12px] text-faint">
+              {feature.description}
+            </p>
           ) : null}
         </div>
-        <span className="mono shrink-0 text-[13px] text-ink">{inr(feature.price_paise)}</span>
+        <span className="mono shrink-0 text-[14px] text-ink">
+          {inr(feature.price_paise)}
+        </span>
         <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" />
       </button>
 
       {open ? (
         <div className="animate-fade-in space-y-3 border-t border-line/70 p-3">
-          <p className="text-[12px] leading-relaxed text-muted">{feature.description}</p>
-          <p className="text-[11.5px] leading-relaxed text-faint">{feature.reason}</p>
+          <p className="text-[13px] leading-relaxed text-muted">
+            {feature.description}
+          </p>
+          <p className="text-[12px] leading-relaxed text-faint">
+            {feature.reason}
+          </p>
 
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Price (INR)</label>
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Price (INR)
+              </label>
               <div className="flex items-center gap-1.5">
                 <Input
                   value={price}
@@ -454,21 +661,28 @@ function FeatureRow({
                   size="sm"
                   variant="secondary"
                   loading={saving}
-                  onClick={() => patch({ price_inr: Number(price.replace(/[^\d.]/g, "") || 0) }, "Price updated")}
+                  onClick={() =>
+                    patch(
+                      { price_inr: Number(price.replace(/,/g, "") || 0) },
+                      "Price updated",
+                    )
+                  }
                 >
                   Save
                 </Button>
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Priority</label>
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Priority
+              </label>
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
                     onClick={() => patch({ priority: n }, `Priority ${n}`)}
                     className={cn(
-                      "h-7 flex-1 rounded border text-[11px] transition-colors",
+                      "h-7 flex-1 rounded border text-[12px] transition-colors",
                       feature.priority === n
                         ? "border-accent/40 bg-accent/10 text-accent"
                         : "border-line text-faint hover:border-line-strong",
@@ -486,14 +700,27 @@ function FeatureRow({
             <Button
               size="sm"
               variant={feature.included ? "secondary" : "primary"}
-              onClick={() => patch({ included: !feature.included }, feature.included ? "Excluded from scope" : "Included in scope")}
+              disabled={feature.essential || saving}
+              onClick={() =>
+                patch(
+                  { included: !feature.included },
+                  feature.included
+                    ? "Excluded from scope"
+                    : "Included in scope",
+                )
+              }
             >
               {feature.included ? "Exclude" : "Include"}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => patch({ essential: !feature.essential }, feature.essential ? "Marked optional" : "Marked essential")}
+              onClick={() =>
+                patch(
+                  { essential: !feature.essential },
+                  feature.essential ? "Marked optional" : "Marked essential",
+                )
+              }
             >
               {feature.essential ? "Make optional" : "Make essential"}
             </Button>

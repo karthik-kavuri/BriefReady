@@ -3,13 +3,29 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import * as React from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowLeft, ClipboardList, Coins, FileText, History, LayoutPanelTop, MessagesSquare, RefreshCw,
+  ArrowLeft,
+  ClipboardList,
+  Coins,
+  FileText,
+  History,
+  LayoutPanelTop,
+  MessagesSquare,
+  RefreshCw,
+  Pencil,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Badge, Button, Card, Skeleton } from "@/components/ui/primitives";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import {
+  Badge,
+  Button,
+  Card,
+  Skeleton,
+  Input,
+} from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { OverviewTab } from "@/components/tabs/overview";
 import { RequestTab } from "@/components/tabs/request";
@@ -21,7 +37,7 @@ import { BriefTab } from "@/components/tabs/brief";
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutPanelTop },
   { id: "request", label: "Client Request", icon: ClipboardList },
-  { id: "clarification", label: "Checklist", icon: MessagesSquare },
+  { id: "clarification", label: "Clarification", icon: MessagesSquare },
   { id: "responses", label: "Response History", icon: History },
   { id: "costs", label: "Cost Estimation", icon: Coins },
   { id: "brief", label: "Project Brief", icon: FileText },
@@ -29,7 +45,10 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-const STATUS: Record<string, { label: string; tone: "neutral" | "accent" | "warn" }> = {
+const STATUS: Record<
+  string,
+  { label: string; tone: "neutral" | "accent" | "warn" }
+> = {
   draft: { label: "Draft", tone: "neutral" },
   analyzed: { label: "Analysed", tone: "neutral" },
   clarifying: { label: "Clarifying", tone: "warn" },
@@ -41,9 +60,12 @@ function badgeCount(tab: TabId, project: Project): number {
   switch (tab) {
     case "clarification":
       return (
-        project.questions.filter((q) => q.status === "open" && !q.dismissed).length +
+        project.questions.filter((q) => q.status === "open" && !q.dismissed)
+          .length +
         project.conflicts.filter((c) => c.status === "open").length +
-        project.scope_changes.filter((c) => c.decision === "pending").length
+        project.scope_changes.filter((c) =>
+          ["pending", "later"].includes(c.decision),
+        ).length
       );
     case "responses":
       return project.responses.length;
@@ -61,8 +83,15 @@ export default function ProjectPage() {
   const { push } = useToast();
 
   const [project, setProject] = React.useState<Project | null>(null);
+  const [renameOpen, setRenameOpen] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [clientName, setClientName] = React.useState("");
+  const [renaming, setRenaming] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<TabId>((searchParams.get("tab") as TabId) || "overview");
+  const requestedTab = searchParams.get("tab");
+  const tab: TabId = TABS.some((t) => t.id === requestedTab)
+    ? (requestedTab as TabId)
+    : "overview";
 
   const refresh = React.useCallback(async () => {
     try {
@@ -81,7 +110,6 @@ export default function ProjectPage() {
   }, [refresh]);
 
   const changeTab = (next: TabId) => {
-    setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     window.history.replaceState({}, "", url.toString());
@@ -93,8 +121,9 @@ export default function ProjectPage() {
         <Card className="p-6 text-center">
           <p className="text-[14px] font-medium text-ink">{error}</p>
           <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-muted">
-            Projects belong to the anonymous session in this browser. If you cleared site data or opened this
-            link elsewhere, the project is not reachable.
+            Projects belong to the anonymous session in this browser. If you
+            cleared site data or opened this link elsewhere, the project is not
+            reachable.
           </p>
           <Link href="/projects" className="mt-4 inline-block">
             <Button variant="secondary">
@@ -126,10 +155,13 @@ export default function ProjectPage() {
     );
   }
 
-  const status = STATUS[project.status] ?? { label: project.status, tone: "neutral" as const };
+  const status = STATUS[project.status] ?? {
+    label: project.status,
+    tone: "neutral" as const,
+  };
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] px-4 pb-16 pt-5 sm:px-6 lg:px-8">
+    <div className="page-enter mx-auto w-full max-w-[1440px] px-4 pb-16 pt-5 sm:px-6 lg:px-10">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] text-faint">
@@ -140,16 +172,33 @@ export default function ProjectPage() {
             <span className="mono truncate">{project.id.slice(0, 8)}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-[20px] font-semibold tracking-tight">{project.name}</h1>
+            <h1 className="truncate text-[28px] font-semibold tracking-tight">
+              {project.name}
+            </h1>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Rename project"
+              onClick={() => {
+                setName(project.name);
+                setClientName(project.client_name);
+                setRenameOpen(true);
+              }}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
             <Badge tone={status.tone}>{status.label}</Badge>
-            {project.brief?.stale ? <Badge tone="warn">Brief out of date</Badge> : null}
+            {project.brief?.stale ? (
+              <Badge tone="warn">Brief out of date</Badge>
+            ) : null}
           </div>
           <p className="mt-1 text-[12px] text-faint">
             {project.client_name || "No client name"} ·{" "}
             {project.request.versions > 0
               ? `${project.request.versions} request version${project.request.versions > 1 ? "s" : ""}`
               : "No request yet"}{" "}
-            · {project.responses.length} client response{project.responses.length === 1 ? "" : "s"}
+            · {project.responses.length} client response
+            {project.responses.length === 1 ? "" : "s"}
           </p>
         </div>
         <Button
@@ -165,7 +214,7 @@ export default function ProjectPage() {
       </div>
 
       <nav
-        className="-mx-1 mb-5 flex flex-wrap gap-1 border-b border-line pb-px"
+        className="mb-7 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1.5"
         aria-label="Project sections"
       >
         {TABS.map(({ id: tid, label, icon: Icon }) => {
@@ -177,27 +226,131 @@ export default function ProjectPage() {
               onClick={() => changeTab(tid)}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex shrink-0 items-center gap-1.5 rounded-t-lg px-3 py-2 text-[12.5px] transition-colors",
-                active ? "text-ink" : "text-muted hover:bg-raised/50 hover:text-ink",
+                "relative flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-3 text-[13px] transition-colors",
+                active
+                  ? "text-info font-medium"
+                  : "text-muted hover:bg-raised/50 hover:text-ink",
               )}
             >
-              <Icon className={cn("h-3.5 w-3.5", active ? "text-accent" : "text-faint")} />
-              {label}
+              {active && (
+                <motion.span
+                  layoutId="project-tab-indicator"
+                  className="absolute inset-0 rounded-xl bg-[#e8edfd]"
+                />
+              )}
+              <Icon
+                className={cn(
+                  "relative h-3.5 w-3.5",
+                  active ? "text-accent" : "text-faint",
+                )}
+              />
+              <span className="relative">{label}</span>
               {count > 0 ? (
-                <span className="mono rounded bg-raised px-1 text-[10px] text-faint">{count}</span>
+                <span className="relative mono rounded bg-raised px-1 text-[10px] text-faint">
+                  {count}
+                </span>
               ) : null}
-              {active ? <span className="absolute inset-x-2 -bottom-px h-px bg-accent" /> : null}
             </button>
           );
         })}
       </nav>
 
-      {tab === "overview" ? <OverviewTab project={project} onGoTo={changeTab} /> : null}
-      {tab === "request" ? <RequestTab project={project} onChange={setProject} /> : null}
-      {tab === "clarification" ? <ClarificationTab project={project} onChange={setProject} /> : null}
-      {tab === "responses" ? <ResponsesTab project={project} /> : null}
-      {tab === "costs" ? <CostsTab project={project} onChange={setProject} /> : null}
-      {tab === "brief" ? <BriefTab project={project} onChange={setProject} /> : null}
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent
+          title="Project details"
+          description="Choose a recognizable name for this project."
+        >
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setRenaming(true);
+              try {
+                setProject(
+                  await api.updateProject(id, {
+                    name: name.trim(),
+                    client_name: clientName.trim(),
+                  }),
+                );
+                setRenameOpen(false);
+                window.dispatchEvent(new Event("briefready:projects-changed"));
+                push({ title: "Project details saved", tone: "success" });
+              } catch (e) {
+                push({
+                  title: "Could not save project",
+                  description: e instanceof Error ? e.message : "",
+                  tone: "error",
+                });
+              } finally {
+                setRenaming(false);
+              }
+            }}
+          >
+            <label className="block text-sm">
+              Project name
+              <Input
+                className="mt-1"
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={200}
+              />
+            </label>
+            <label className="block text-sm">
+              Client name
+              <Input
+                className="mt-1"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                maxLength={200}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setRenameOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={renaming}
+                disabled={!name.trim()}
+              >
+                Save details
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${id}-${tab}`}
+          initial={{ opacity: 0, y: 7 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.15 }}
+        >
+          {tab === "overview" ? (
+            <OverviewTab project={project} onGoTo={changeTab} />
+          ) : null}
+          {tab === "request" ? (
+            <RequestTab project={project} onChange={setProject} />
+          ) : null}
+          {tab === "clarification" ? (
+            <ClarificationTab project={project} onChange={setProject} />
+          ) : null}
+          {tab === "responses" ? <ResponsesTab project={project} /> : null}
+          {tab === "costs" ? (
+            <CostsTab project={project} onChange={setProject} />
+          ) : null}
+          {tab === "brief" ? (
+            <BriefTab project={project} onChange={setProject} />
+          ) : null}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

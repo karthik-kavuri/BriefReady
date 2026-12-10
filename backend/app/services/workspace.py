@@ -115,12 +115,20 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     answered_fields = {_norm(q.field) for q in answered}
 
     db.query(Question).filter(
-        Question.project_id == project.id, Question.status != "answered"
+        Question.project_id == project.id, Question.status != "answered",
+        Question.origin != "manual",
     ).delete(synchronize_session=False)
-    db.query(Requirement).filter(Requirement.project_id == project.id).delete(synchronize_session=False)
+    # Keep historical evidence and later client answers when the original changes.
+    db.query(Requirement).filter(
+        Requirement.project_id == project.id,
+        Requirement.response_id.is_(None),
+        Requirement.origin != "manual",
+    ).update({"status": "superseded"}, synchronize_session=False)
     db.flush()
 
     for f in ex.findings:
+        if _norm(f.field) in answered_fields and f.field != "feature":
+            continue
         req = Requirement(
             project_id=project.id,
             snapshot_id=snapshot.id,
@@ -137,6 +145,8 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         )
         db.add(req)
     db.flush()
+
+    reconcile_request_scope(db, project)
 
     # Deliverables come only from confirmed features.
     existing_deliverables = {_norm(d.text) for d in db.scalars(
@@ -164,7 +174,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             origin="hybrid",
         ))
 
-    if ex.budget_paise and project.budget_source != "manual":
+    if ex.budget_paise is not None and project.budget_source != "manual" and "budget" not in answered_fields:
         project.client_budget_paise = ex.budget_paise
         project.budget_source = "client"
 
@@ -182,6 +192,33 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
 # ---------------------------------------------------------------------------
 # client responses
 # ---------------------------------------------------------------------------
+
+def reconcile_request_scope(db: Session, project: Project) -> None:
+    """Keep derived outputs consistent when the original request is replaced."""
+    db.flush()
+    active = db.scalars(select(Requirement).where(
+        Requirement.project_id == project.id, Requirement.status == "active",
+        Requirement.category == "confirmed",
+    )).all()
+    features = {_norm(r.title): r for r in active if r.field == "feature"}
+    for deliverable in db.scalars(select(Deliverable).where(Deliverable.project_id == project.id)):
+        if _norm(deliverable.text) in features:
+            deliverable.origin = "confirmed"
+        elif deliverable.origin == "confirmed":
+            deliverable.origin = "proposed"
+    for price in db.scalars(select(PricingFeature).where(PricingFeature.project_id == project.id)):
+        if price.origin != "estimate":
+            continue
+        requirement = features.get(_norm(price.name))
+        if requirement:
+            price.requirement_id = requirement.id
+        else:
+            price.included = False
+            price.essential = False
+    if project.budget_source == "client" and not any(r.field == "budget" for r in active):
+        project.client_budget_paise = None
+        project.budget_source = "unknown"
+
 
 def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None:
     field = question_row.field
@@ -266,31 +303,18 @@ def _apply_answer(db: Session, project: Project, field: str, value: str, quote: 
         Requirement.project_id == project.id, Requirement.field == field,
     ).order_by(Requirement.created_at)).all()
 
-    if not rows:
-        db.add(Requirement(
-            project_id=project.id, field=field,
-            title=FIELD_TITLES.get(field, field.replace("_", " ").title()),
-            value=value[:2000], category="confirmed", quote=quote,
-            quote_start=-1, quote_end=-1,
-            explanation="Answered by the client in a later message.",
-            origin="reply", response_id=response_id, confidence=0.9,
-        ))
-        return
-
-    primary = next((r for r in rows if r.category in {"missing", "unclear"}), rows[0])
-    for r in rows:
-        if r is not primary:
-            r.status = "superseded"
-    primary.category = "confirmed"
-    primary.title = FIELD_TITLES.get(field, primary.title)
-    primary.value = value[:2000]
-    primary.quote = quote
-    primary.quote_start = -1
-    primary.quote_end = -1
-    primary.response_id = response_id
-    primary.origin = "reply"
-    primary.explanation = "Answered by the client in a later message."
-    primary.status = "active"
+    for row in rows:
+        row.status = "superseded"
+    response = db.get(ClientResponse, response_id) if response_id else None
+    start = response.text.find(quote) if response and quote else -1
+    db.add(Requirement(
+        project_id=project.id, field=field,
+        title=FIELD_TITLES.get(field, field.replace("_", " ").title()),
+        value=value[:2000], category="confirmed", quote=quote,
+        quote_start=start, quote_end=start + len(quote) if start >= 0 else -1,
+        explanation="Answered by the client in a later message.",
+        origin="reply", response_id=response_id, confidence=0.9,
+    ))
 
 
 def process_response(db: Session, project: Project, text: str, use_ai: bool = True) -> dict:
@@ -405,7 +429,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     current_names = {_norm(r.title): r for r in current}
     pending = {_norm(c.feature_name) for c in db.scalars(select(ScopeChange).where(
         ScopeChange.project_id == project.id,
-        ScopeChange.decision == "pending",
+        ScopeChange.decision.in_(["pending", "later"]),
     )).all()}
 
     changes: list[dict] = []
@@ -445,10 +469,15 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
 
     # ---- 4. new questions from genuinely new uncertainty --------------
     new_qs = []
-    known = {_norm(q.text) for q in db.scalars(select(Question).where(Question.project_id == project.id)).all()}
+    existing_questions = db.scalars(select(Question).where(Question.project_id == project.id)).all()
+    known = {_norm(q.text) for q in existing_questions}
+    known_fields = {q.field for q in existing_questions}
+    uncertain_fields = {f.field for f in ex.findings if f.category == "unclear"}
     code_no = db.scalar(select(func.count(Question.id)).where(Question.project_id == project.id)) or 0
     for spec in question_service.generate(ex):
         if _norm(spec["text"]) in known:
+            continue
+        if spec["field"] in known_fields and spec["field"] not in uncertain_fields:
             continue
         code_no += 1
         q = Question(
@@ -460,6 +489,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         known.add(_norm(spec["text"]))
 
     response.summary = _summarise(ex, answered, conflicts, changes)
+    response.analysis_json = json.dumps({"answered": answered, "new_questions": new_qs}, ensure_ascii=False)
     project.status = "clarifying"
     db.commit()
 
@@ -576,7 +606,12 @@ def decide_scope_change(db: Session, change: ScopeChange, decision: str) -> Scop
 
     if decision == "yes":
         if not change.applied:
+            before = sum(r.price_paise for r in project.pricing if r.included)
             _apply_change(db, project, change)
+            db.flush()
+            db.expire(project, ["pricing"])
+            after = sum(r.price_paise for r in project.pricing if r.included)
+            change.applied_cost_delta = after - before
         change.decision = "yes"
         change.applied = True
     elif decision == "no":
@@ -608,7 +643,7 @@ def _apply_change(db: Session, project: Project, change: ScopeChange):
                 project_id=project.id, field="feature", title=change.feature_name,
                 value="Accepted into scope", category="confirmed",
                 quote=change.quote, explanation="Scope change approved by the user.",
-                origin="manual",
+                origin="manual", response_id=change.response_id,
             ))
         existing = next((d for d in db.scalars(select(Deliverable).where(
             Deliverable.project_id == project.id)).all() if _norm(d.text) == key), None)
@@ -734,7 +769,7 @@ def compose_brief(db: Session, project: Project) -> dict:
     deliverables = db.scalars(select(Deliverable).where(
         Deliverable.project_id == project.id)).all()
     pending = db.scalars(select(ScopeChange).where(
-        ScopeChange.project_id == project.id, ScopeChange.decision == "pending")).all()
+        ScopeChange.project_id == project.id, ScopeChange.decision.in_(["pending", "later"]))).all()
 
     def by(field: str, category: str = "confirmed"):
         return [r for r in reqs if r.field == field and r.category == category and r.status == "active"]
@@ -790,8 +825,9 @@ def compose_brief(db: Session, project: Project) -> dict:
             {"title": "Hosting and domain", "value": hosting[0].value if hosting else "To be confirmed"},
             {"title": "Content and assets", "value": content[0].value if content else "To be confirmed"},
         ],
+        "hosting": hosting[0].value if hosting else "To be confirmed",
         "content_ownership": content[0].value if content else "To be confirmed",
-        "budget": _fmt_inr(budget) if budget else "To be confirmed",
+        "budget": _fmt_inr(budget) if budget is not None else "To be confirmed",
         "deadline": deadline[0].value if deadline else "To be confirmed",
         "acceptance_criteria": acceptance[0].value if acceptance else "To be confirmed",
         "definition_of_done": dod[0].value if dod else "To be confirmed",
@@ -853,13 +889,13 @@ def project_stats(db: Session, project: Project) -> dict:
         Requirement.project_id == project.id, Requirement.category == "confirmed",
         Requirement.status == "active")) or 0
     unresolved = db.scalar(select(func.count(Question.id)).where(
-        Question.project_id == project.id, Question.status == "open")) or 0
+        Question.project_id == project.id, Question.status == "open", Question.dismissed.is_(False))) or 0
     answered = db.scalar(select(func.count(Question.id)).where(
         Question.project_id == project.id, Question.status == "answered")) or 0
     conflicts = db.scalar(select(func.count(Conflict.id)).where(
         Conflict.project_id == project.id, Conflict.status == "open")) or 0
     pending = db.scalar(select(func.count(ScopeChange.id)).where(
-        ScopeChange.project_id == project.id, ScopeChange.decision == "pending")) or 0
+        ScopeChange.project_id == project.id, ScopeChange.decision.in_(["pending", "later"]))) or 0
     rows = db.scalars(select(PricingFeature).where(PricingFeature.project_id == project.id)).all()
     total = sum(r.price_paise for r in rows if r.included) if rows else None
     responses = db.scalar(select(func.count(ClientResponse.id)).where(
@@ -882,6 +918,8 @@ def project_stats(db: Session, project: Project) -> dict:
 
     return {
         "confirmed_count": confirmed,
+        "unclear_count": db.scalar(select(func.count(Requirement.id)).where(Requirement.project_id == project.id, Requirement.category == "unclear", Requirement.status == "active")) or 0,
+        "missing_count": db.scalar(select(func.count(Requirement.id)).where(Requirement.project_id == project.id, Requirement.category == "missing", Requirement.status == "active")) or 0,
         "unresolved_count": unresolved,
         "answered_count": answered,
         "conflicts_open": conflicts,

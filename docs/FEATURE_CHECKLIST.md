@@ -1,78 +1,36 @@
-# Feature checklist — Round 2
+# Enhancement completion checklist
 
-Status legend: **Done**, **Partial**, **Not done**.
+Reviewed 10 December 2026.
 
-## Mandatory core workflow
-
-| Requirement | Status | Where |
+| Area | State | Implementation |
 | --- | --- | --- |
-| Paste an arbitrary client request | Done | Dashboard paste box; `POST /api/projects` |
-| Store the request verbatim | Done | `request_snapshots`; original text always rendered |
-| Mark each item Confirmed / Unclear / Missing | Done | Request tab; `requirements.category` |
-| Keep exact quotations for confirmed/unclear items | Done | `quote_start`/`quote_end`; evidence gate rejects non-substrings |
-| No quotation for truly missing decisions | Done | Missing rows have `quote = ""` and `start = -1` |
-| Editable brief | Done | Brief tab; section editing with `edited_fields` markers |
-| Deliverables checklist | Done | Brief tab; add/tick/remove; client-confirmed vs proposed |
-| Prioritised clarification questions | Done | 1–5 priority, editable, hide/delete, copy unanswered |
-| Copyable questions | Done | "Copy unanswered" and per-question copy |
-| Unresolved fields shown as "To be confirmed" | Done | Brief composition and overview |
-| Project isolation without login | Done | Anonymous `br_session`; every route scoped by session; foreign → 404 |
-| Persistence across refresh | Done | SQLite; session cookie 180 days |
-| Browser-bound warning | Done | Sidebar notice on every project page |
+| No-login core workflow | Implemented | Paste, analyze, evidence review, immediate brief, questions and checklist |
+| Light bento redesign | Implemented | Dashboard, shared navigation, project layouts and semantic colors |
+| Anonymous project isolation | Implemented | Server-owned sessions and owner-scoped resources |
+| Project management | Implemented | Create, open, search, rename and delete |
+| Request management | Implemented | Edit, replace and clear while retaining source snapshots |
+| Exact source highlighting | Implemented | Request and response evidence, resizable desktop panels |
+| Clarification | Implemented | Add, edit, delete, priority, search, copy and matched answers |
+| Scope decisions | Implemented | Individual acceptance, rejection and persistent deferral |
+| Conflicts | Implemented | Old/new evidence and explicit choice |
+| Response history | Implemented | Messages, historical answer summaries, new questions, filters, decisions and applied cost deltas |
+| Cost editing | Implemented | Prices, optional inclusion, priorities and essential classification |
+| Knapsack optimization | Implemented | Integer money, deterministic ties, explicit recommendation and atomic guarded application |
+| Rich-text brief | Implemented | Tiptap formatting, save, copy, preview and evidence panel |
+| PDF saving | Browser print | Preview offers native print/save-as-PDF |
+| Deliverables | Implemented | Add, edit, delete, search, copy, completion and scope-origin labels |
+| Approved versions | Implemented | Immutable snapshots, search, preview, compare, copy and restore |
+| Command palette | Implemented | Search actual project names and workspace actions, keyboard navigation |
+| Animation and accessibility | Partial | CSS transitions, counters, progress bars, loading, reduced motion and focus states. Full accessibility audit pending |
+| Semantic evidence reliability | Partial | Exact evidence, schema and modifier validation. Full entailment validation pending |
+| Dependency intelligence | Partial | Optimizer extension exists. Project dependency authoring and graph pending |
+| Secret handling | Partial | Server-side keys and privacy notice. Automatic redaction pending |
+| Automated verification | Verified | 108 backend tests, TypeScript check and production frontend build |
+| Thirty labelled cases | Verified focal labels | Thirty authored classification targets with evidence assertions. Complete extraction F1 pending |
+| Gemini account model | Verified | Configured model listed as available. Live generation timed out |
+| Public project link | Pending | Requires a persistent backend host connection |
+| Public repository link | Pending | Repository has no remote configured |
+| Updated PDF | Prepared locally | Actual screenshots, implementation, test results, limits and contribution disclosure |
+| User research metrics | Pending | No user-study or satisfaction results claimed |
 
-## Three innovations
-
-| Requirement | Status | Notes |
-| --- | --- | --- |
-| Evidence-locked extraction | Done | Exact substring + offsets, negation/conditional/uncertain downgrade, feature-gated missing library |
-| Adaptive clarification | Done | Questions derived from findings; replied answers become confirmed requirements; same-field dedupe |
-| Response history and conflict detection | Done | Full reply stored; conflicts never auto-applied; old fact retained until resolved |
-| Individual scope-change decisions | Done | Yes / No / Review later per change; no bulk apply |
-| Approved brief versions immutable | Done | Snapshots; later messages only touch the draft |
-| 0/1 knapsack budget optimisation | Done | Priority-value DP, essential reserved, deterministic tie-break, proposal + explicit Apply |
-| Exact model recorded | Done | `projects.last_model`; shown in Request tab ("Engine: …") |
-
-## Technical depth / reliability
-
-| Requirement | Status | Notes |
-| --- | --- | --- |
-| Python + FastAPI + Pydantic | Done | Typed request schemas; JSON error contract |
-| SQLAlchemy + SQLite + migrations | Done | Alembic `0001_initial_schema`; runs at startup |
-| Foreign keys + transactional updates | Done | `PRAGMA foreign_keys=ON`; service-layer commits per transition |
-| Integer money | Done | Paise everywhere; no float pricing |
-| Gemini structured JSON | Done (untested live) | Schema-constrained output; server-side key; retries on 429/5xx |
-| Deterministic fallback | Done | Rules-only mode when no key or provider failure; `ai_status` reported |
-| Evidence + semantic validation of AI | Done | Invalid quote rejected; negation/conditional gate |
-| Session security | Done | HttpOnly, SameSite=Lax, Secure flag via env; 404 isolation |
-| Input limits and rate limiting | Done | 8,000 char request cap; 12,000 char AI cap; 40 req/min |
-| Safe rendering | Done | React escapes text; no `dangerouslySetInnerHTML` |
-| Delete project / responses / questions | Done | Owner-scoped DELETE routes |
-| Documentation | Done | README, deployment, evaluation, this checklist, Round 2 report |
-| Deployed public URL | **Not done** | No hosting credentials were provided. Local build is verified; see `docs/DEPLOYMENT.md`. |
-| Public repository with real history | **Partial** | Local git history is being committed; no remote was created in this environment. |
-
-## Usability
-
-| Requirement | Status | Notes |
-| --- | --- | --- |
-| Premium dark SaaS interface | Done | Original design; no copied assets |
-| Responsive layout | Done | Sidebar collapses; grids/filters wrap; tab bar wraps below 1024 px |
-| Keyboard + screen-reader basics | Partial | Semantic buttons, labels, `aria-current`, `aria-expanded`, `aria-pressed`; no full audit |
-| Empty / loading / error states | Done | Skeletons, disabled buttons, toasts, inline alerts |
-| Mobile-width review | Partial | Verified by resizing; no physical-device test |
-| Toast feedback | Done | Every mutation reports success/error |
-
-## Honesty constraints
-
-- No fabricated screenshots: the screenshot in `README.md` is a real capture of the local build.
-- No fabricated test results: numbers in `docs/EVALUATION.md` come from `pytest` on this machine.
-- No fabricated commit history or user feedback.
-- Credentials are read from environment variables and never exposed to the client or logs.
-
-## Unfinished / known gaps
-
-1. Deployment requires a persistent disk or managed database; no host credentials were available.
-2. Gemini was not live-tested without an API key.
-3. No human-labelled F1 evaluation or user study yet.
-4. In-memory rate limiting resets on restart and is per process.
-5. Rules-only extraction misses some implicit features (the AI path is intended to add them, under evidence checks).
+The local preview uses a separate review database. Existing application data was retained. After verification, the normal backend was restarted against its existing database and the additive migration was applied after a backup.

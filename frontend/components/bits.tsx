@@ -1,8 +1,16 @@
 "use client";
 
 import * as React from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
-  Check, ChevronDown, Copy, Search, ShieldQuestion, TriangleAlert, CircleDashed, Ban,
+  Check,
+  ChevronDown,
+  Copy,
+  Search,
+  ShieldQuestion,
+  TriangleAlert,
+  CircleDashed,
+  Ban,
 } from "lucide-react";
 import { cn, copyText } from "@/lib/utils";
 import type { Category } from "@/lib/types";
@@ -11,21 +19,36 @@ import { useToast } from "@/components/ui/toast";
 
 /* ----------------------------------------------------------- category badge */
 
-const CATEGORY: Record<Category, { label: string; tone: "accent" | "warn" | "info" | "neutral" | "danger"; icon: React.ElementType }> = {
+const CATEGORY: Record<
+  Category,
+  {
+    label: string;
+    tone: "accent" | "warn" | "info" | "neutral" | "danger";
+    icon: React.ElementType;
+  }
+> = {
   confirmed: { label: "Confirmed", tone: "accent", icon: Check },
   unclear: { label: "Unclear", tone: "warn", icon: ShieldQuestion },
-  missing: { label: "Missing", tone: "info", icon: CircleDashed },
+  missing: { label: "Missing", tone: "danger", icon: CircleDashed },
   excluded: { label: "Out of scope", tone: "danger", icon: Ban },
 };
 
-export function CategoryBadge({ category, count }: { category: Category; count?: number }) {
+export function CategoryBadge({
+  category,
+  count,
+}: {
+  category: Category;
+  count?: number;
+}) {
   const meta = CATEGORY[category];
   const Icon = meta.icon;
   return (
     <Badge tone={meta.tone}>
       <Icon className="h-3 w-3" aria-hidden />
       {meta.label}
-      {typeof count === "number" ? <span className="mono text-[10px] opacity-70">{count}</span> : null}
+      {typeof count === "number" ? (
+        <span className="mono text-[12px] opacity-70">{count}</span>
+      ) : null}
     </Badge>
   );
 }
@@ -36,12 +59,18 @@ export function categoryMeta(c: Category) {
 
 /* ------------------------------------------------------------- evidence quote */
 
-export function Evidence({ quote, className }: { quote: string; className?: string }) {
+export function Evidence({
+  quote,
+  className,
+}: {
+  quote: string;
+  className?: string;
+}) {
   if (!quote) return null;
   return (
     <span
       className={cn(
-        "inline border-l-2 border-line-strong pl-2 text-[12.5px] italic leading-relaxed text-muted",
+        "inline border-l-2 border-line-strong pl-2 text-[13px] italic leading-relaxed text-muted",
         className,
       )}
       title="Exact wording from the client message"
@@ -72,7 +101,11 @@ export function Expandable({
     <div
       className={cn(
         "overflow-hidden rounded-xl border bg-surface transition-colors",
-        tone === "danger" ? "border-danger/25" : tone === "warn" ? "border-warn/25" : "border-line",
+        tone === "danger"
+          ? "border-danger/25"
+          : tone === "warn"
+            ? "border-warn/25"
+            : "border-line",
         open && "border-line-strong",
         className,
       )}
@@ -84,13 +117,26 @@ export function Expandable({
       >
         <div className="min-w-0 flex-1">{summary}</div>
         <ChevronDown
-          className={cn("mt-0.5 h-4 w-4 shrink-0 text-faint transition-transform", open && "rotate-180")}
+          className={cn(
+            "mt-0.5 h-4 w-4 shrink-0 text-faint transition-transform",
+            open && "rotate-180",
+          )}
           aria-hidden
         />
       </button>
-      {open ? (
-        <div className="animate-fade-in border-t border-line/70 px-3.5 py-3">{children}</div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="detail"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-line/70 px-4 py-4">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -115,6 +161,7 @@ export function CopyButton({
 
   return (
     <Button
+      aria-label={label}
       variant={variant}
       size={size}
       className={className}
@@ -124,13 +171,25 @@ export function CopyButton({
         setDone(ok);
         push(
           ok
-            ? { title: label === "Copy" ? "Copied to clipboard" : `${label} copied`, tone: "success" }
-            : { title: "Could not copy", description: "Your browser blocked clipboard access.", tone: "error" },
+            ? {
+                title:
+                  label === "Copy" ? "Copied to clipboard" : `${label} copied`,
+                tone: "success",
+              }
+            : {
+                title: "Could not copy",
+                description: "Your browser blocked clipboard access.",
+                tone: "error",
+              },
         );
         window.setTimeout(() => setDone(false), 1600);
       }}
     >
-      {done ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
+      {done ? (
+        <Check className="h-3.5 w-3.5 text-accent" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
       <span className="hidden sm:inline">{done ? "Copied" : label}</span>
     </Button>
   );
@@ -151,12 +210,15 @@ export function SearchField({
 }) {
   return (
     <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" aria-hidden />
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint"
+        aria-hidden
+      />
       <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-8 pl-8 pr-8 text-xs"
+        className="h-10 pl-8 pr-8 text-sm"
         aria-label={placeholder}
       />
       {value ? (
@@ -188,12 +250,19 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-line px-6 py-12 text-center", className)}>
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center rounded-xl border border-dashed border-line px-6 py-12 text-center",
+        className,
+      )}
+    >
       <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised">
         <Icon className="h-4 w-4 text-faint" />
       </div>
-      <p className="text-[13px] font-medium text-ink">{title}</p>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{description}</p>
+      <p className="text-[14px] font-medium text-ink">{title}</p>
+      <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">
+        {description}
+      </p>
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -225,7 +294,9 @@ export function Metric({
       >
         {value}
       </p>
-      {hint ? <p className="mt-1.5 text-[11px] leading-snug text-faint">{hint}</p> : null}
+      {hint ? (
+        <p className="mt-1.5 text-[12px] leading-snug text-faint">{hint}</p>
+      ) : null}
     </Card>
   );
 }
@@ -247,7 +318,13 @@ export function Alert({
     danger: "border-danger/30 bg-danger/[0.07] text-danger",
   } as const;
   return (
-    <div className={cn("flex items-start gap-2 rounded-lg border p-2.5 text-xs leading-relaxed", styles[tone], className)}>
+    <div
+      className={cn(
+        "flex items-start gap-2 rounded-lg border p-2.5 text-xs leading-relaxed",
+        styles[tone],
+        className,
+      )}
+    >
       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
       <div className="min-w-0 text-ink/85">{children}</div>
     </div>

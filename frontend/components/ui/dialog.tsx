@@ -22,11 +22,11 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade-in bg-black/70 backdrop-blur-[2px]" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade-in bg-slate-900/25 backdrop-blur-[2px]" />
       <DialogPrimitive.Content
         className={cn(
           "fixed left-1/2 top-1/2 z-[61] w-[min(520px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
-          "animate-fade-up rounded-2xl border border-line bg-panel p-5 shadow-pop focus:outline-none",
+          "animate-fade-up max-h-[85dvh] overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-pop focus:outline-none",
           className,
         )}
       >

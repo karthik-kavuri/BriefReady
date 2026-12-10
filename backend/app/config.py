@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     # --- AI provider ----------------------------------------------------
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
-    gemini_timeout_seconds: float = 45.0
+    gemini_timeout_seconds: float = 6.0
     ai_enabled: bool = True
     # Hard cap so a hostile or huge request cannot burn the free tier.
     max_ai_input_chars: int = 12000

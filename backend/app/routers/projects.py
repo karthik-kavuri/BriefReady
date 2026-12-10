@@ -178,3 +178,22 @@ def delete_requirement(
     db.commit()
     workspace.refresh_brief(db, project)
     return None
+
+
+@router.delete("/projects/{project_id}/request")
+def clear_request(
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    # The visible request is cleared while old source snapshots remain intact.
+    from sqlalchemy import func
+    seq = (db.scalar(select(func.max(RequestSnapshot.seq)).where(RequestSnapshot.project_id == project.id)) or 0) + 1
+    db.add(RequestSnapshot(project_id=project.id, seq=seq, text="", origin="cleared"))
+    for req in project.requirements:
+        if not req.response_id and req.origin != "manual":
+            req.status = "superseded"
+    project.analysis_state = "empty"
+    workspace.reconcile_request_scope(db, project)
+    db.commit()
+    workspace.refresh_brief(db, project)
+    return workspace_payload(db, project)

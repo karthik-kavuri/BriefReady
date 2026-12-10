@@ -12,6 +12,8 @@ export interface Requirement {
   explanation: string;
   origin: string;
   confidence: number;
+  source_id: string | null;
+  source_kind: "request" | "response";
   status: string;
 }
 
@@ -54,6 +56,15 @@ export interface ClientResponse {
   seq: number;
   text: string;
   summary: string;
+  analysis?: {
+    answered?: {
+      question_id: string;
+      code: string;
+      text: string;
+      answer: string;
+    }[];
+    new_questions?: string[];
+  };
   created_at: string;
 }
 
@@ -69,6 +80,7 @@ export interface ScopeChange {
   price_impact_label: string;
   decision: "pending" | "yes" | "no" | "later";
   applied: boolean;
+  applied_cost_delta: number;
   response_id: string | null;
   created_at: string;
   decided_at: string | null;
@@ -124,6 +136,8 @@ export interface BriefVersion {
 
 export interface ProjectStats {
   confirmed_count: number;
+  unclear_count: number;
+  missing_count: number;
   unresolved_count: number;
   answered_count: number;
   conflicts_open: number;
@@ -135,6 +149,7 @@ export interface ProjectStats {
 }
 
 export interface ProjectSummary {
+  latest_response?: ClientResponse | null;
   id: string;
   name: string;
   client_name: string;
@@ -156,10 +171,16 @@ export interface Totals {
 }
 
 export interface Project extends ProjectSummary {
-  request: { text: string; seq: number; created_at: string | null; versions: number };
+  request: {
+    text: string;
+    seq: number;
+    created_at: string | null;
+    versions: number;
+  };
   analysis_state: string;
   analysis_error: string;
   analysis_model: string;
+  sources: { id: string; text: string; kind: string; seq: number }[];
   requirements: Requirement[];
   questions: Question[];
   pricing: PricingFeature[];
@@ -185,6 +206,7 @@ export interface Diagnostic {
 }
 
 export interface OptimizeResult {
+  revision: string;
   feasible: boolean;
   selected: string[];
   deferred: string[];

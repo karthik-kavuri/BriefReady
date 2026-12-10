@@ -1,15 +1,37 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
-  ChevronsDownUp, ChevronsUpDown, FileEdit, ListChecks, Pencil, RotateCw, Trash2, X,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FileEdit,
+  ListChecks,
+  Pencil,
+  RotateCw,
+  Trash2,
+  X,
 } from "lucide-react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import type { Category, Project, Requirement } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Badge, Button, Card, Input, SectionLabel, Textarea } from "@/components/ui/primitives";
 import {
-  Alert, CategoryBadge, CopyButton, Evidence, Expandable, SearchField, categoryMeta,
+  Badge,
+  Button,
+  Card,
+  Input,
+  SectionLabel,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  Alert,
+  CategoryBadge,
+  CopyButton,
+  Evidence,
+  Expandable,
+  SearchField,
+  categoryMeta,
 } from "@/components/bits";
 import { PasteBox } from "@/components/paste-box";
 import { useToast } from "@/components/ui/toast";
@@ -17,25 +39,43 @@ import { useToast } from "@/components/ui/toast";
 const ORDER: Category[] = ["confirmed", "unclear", "missing", "excluded"];
 
 const SECTION_COPY: Record<Category, string> = {
-  confirmed: "Stated plainly. Each one is backed by an exact quotation.",
-  unclear: "Present, but vague or conditional. It needs a decision, not a guess.",
-  missing: "Not addressed at all. No quotation exists because nothing was said.",
-  excluded: "Explicitly ruled out. It stays out of the brief.",
+  confirmed: "Supported by the client’s words.",
+  unclear: "Needs a more specific answer.",
+  missing: "A decision the client has yet to address.",
+  excluded: "Explicitly outside the agreed scope.",
 };
 
-export function RequestTab({ project, onChange }: { project: Project; onChange: (p: Project) => void }) {
+export function RequestTab({
+  project,
+  onChange,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+}) {
   const { push } = useToast();
+  const [clearOpen, setClearOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(project.request.text);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
 
+  const [selected, setSelected] = React.useState<Requirement | null>(null);
+  const [sourceWidth, setSourceWidth] = React.useState(39);
+  const splitRef = React.useRef<HTMLDivElement>(null);
+  const evidenceSource = selected?.source_id
+    ? project.sources?.find((s) => s.id === selected.source_id)
+    : null;
+  const sourceText = evidenceSource?.text ?? project.request.text;
+  const quoteStart = selected?.quote ? sourceText.indexOf(selected.quote) : -1;
   const hasRequest = project.request.text.length > 0;
 
   const grouped = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ORDER.map((category) => ({
+    return ORDER.filter(
+      (category) => categoryFilter === "all" || categoryFilter === category,
+    ).map((category) => ({
       category,
       items: project.requirements.filter((r) => {
         if (r.category !== category) return false;
@@ -47,7 +87,7 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
           .includes(q);
       }),
     }));
-  }, [project.requirements, query]);
+  }, [project.requirements, query, categoryFilter]);
 
   const analyse = async (text: string) => {
     setBusy(true);
@@ -55,9 +95,17 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
       const p = await api.analyzeRequest(project.id, text);
       onChange(p);
       setEditing(false);
-      push({ title: "Request analysed", description: summaryFor(p), tone: "success" });
+      push({
+        title: "Request analysed",
+        description: summaryFor(p),
+        tone: "success",
+      });
     } catch (e) {
-      push({ title: "Analysis failed", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Analysis failed",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -68,9 +116,17 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
     try {
       const p = await api.reanalyze(project.id);
       onChange(p);
-      push({ title: "Re-analysed", description: summaryFor(p), tone: "success" });
+      push({
+        title: "Re-analysed",
+        description: summaryFor(p),
+        tone: "success",
+      });
     } catch (e) {
-      push({ title: "Could not re-analyse", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not re-analyse",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -91,14 +147,96 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <div className="space-y-2">
+      <Dialog open={clearOpen} onOpenChange={setClearOpen}>
+        <DialogContent
+          title="Clear the original request?"
+          description="The current request will be cleared. Historical evidence and recorded client replies remain available."
+        >
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setClearOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  onChange(await api.clearRequest(project.id));
+                  setSelected(null);
+                  setClearOpen(false);
+                  push({ title: "Request cleared", tone: "success" });
+                } catch (e) {
+                  push({
+                    title: "Could not clear request",
+                    description: e instanceof Error ? e.message : "",
+                    tone: "error",
+                  });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Clear request
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#dce3f6] bg-[#edf1fc] p-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-[#4c649f]">
+            Your draft is ready
+          </p>
+          <p className="mt-0.5 text-xs text-muted">
+            Review the evidence, then refine or copy your project brief.
+          </p>
+        </div>
+        <Link href={`/projects/${project.id}?tab=brief`}>
+          <Button variant="primary" size="sm">
+            Open editable brief
+          </Button>
+        </Link>
+        <Link href={`/projects/${project.id}?tab=clarification`}>
+          <Button variant="outline" size="sm">
+            Client questions
+          </Button>
+        </Link>
+      </div>
+      <div
+        ref={splitRef}
+        className="request-split"
+        style={{ "--source-width": `${sourceWidth}%` } as React.CSSProperties}
+      >
+        <div className="source-panel space-y-3">
           <div className="flex items-center justify-between">
-            <SectionLabel>Original client request</SectionLabel>
+            <SectionLabel>
+              {evidenceSource?.kind === "response"
+                ? `Client response #${evidenceSource.seq}`
+                : "Original client request"}
+            </SectionLabel>
             <div className="flex items-center gap-1">
               <CopyButton text={project.request.text} label="Copy" />
-              <Button variant="ghost" size="sm" onClick={() => { setDraft(project.request.text); setEditing((e) => !e); }}>
-                {editing ? <X className="h-3.5 w-3.5" /> : <FileEdit className="h-3.5 w-3.5" />}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Clear original request"
+                onClick={() => setClearOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setDraft(project.request.text);
+                  setEditing((e) => !e);
+                }}
+              >
+                {editing ? (
+                  <X className="h-3.5 w-3.5" />
+                ) : (
+                  <FileEdit className="h-3.5 w-3.5" />
+                )}
                 {editing ? "Cancel" : "Edit"}
               </Button>
             </div>
@@ -110,33 +248,75 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 rows={9}
-                className="bg-bg/60 text-[13px]"
+                className="bg-bg/60 text-[14px]"
                 aria-label="Edit the client request"
               />
-              <p className="mt-2 text-[11px] leading-relaxed text-faint">
-                Editing keeps the previous version as an immutable snapshot. Requirements are rebuilt from the new
-                text; answers already received from the client are preserved.
+              <p className="mt-2 text-[12px] leading-relaxed text-faint">
+                Editing keeps the previous version as an immutable snapshot.
+                Requirements are rebuilt from the new text; answers already
+                received from the client are preserved.
               </p>
               <div className="mt-2 flex items-center gap-2">
-                <Button variant="primary" size="sm" loading={busy} onClick={() => analyse(draft)}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={busy}
+                  onClick={() => analyse(draft)}
+                >
                   <RotateCw className="h-3.5 w-3.5" /> Save and re-analyse
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditing(false)}
+                >
                   Cancel
                 </Button>
-                <span className="mono ml-auto text-[10px] text-faint">{draft.trim().length} chars</span>
+                <span className="mono ml-auto text-[12px] text-faint">
+                  {draft.trim().length} chars
+                </span>
               </div>
             </Card>
           ) : (
             <Card className="p-4">
-              <p className="whitespace-pre-wrap text-[13.5px] leading-[1.75] text-ink/90">
-                {project.request.text}
+              <p className="whitespace-pre-wrap text-[14px] leading-[1.75] text-ink/90">
+                {quoteStart >= 0 && selected ? (
+                  <>
+                    {sourceText.slice(0, quoteStart)}
+                    <mark key={selected.id} className="evidence-mark">
+                      {selected.quote}
+                    </mark>
+                    {sourceText.slice(quoteStart + selected.quote.length)}
+                  </>
+                ) : (
+                  sourceText
+                )}
               </p>
+              {selected && (
+                <p className="mt-3 rounded-lg bg-[#edf0fc] p-2.5 text-xs text-info">
+                  Evidence for {selected.title}
+                  {quoteStart < 0
+                    ? " · Exact source unavailable in this snapshot"
+                    : ""}
+                  <button
+                    className="ml-2 underline"
+                    onClick={() => setSelected(null)}
+                  >
+                    Clear selection
+                  </button>
+                </p>
+              )}
               <div className="mt-4 flex items-center justify-between border-t border-line/70 pt-2.5">
-                <span className="mono text-[10px] text-faint">
-                  snapshot #{project.request.seq} · {project.request.text.length} chars
+                <span className="mono text-[12px] text-faint">
+                  snapshot #{project.request.seq} ·{" "}
+                  {project.request.text.length} chars
                 </span>
-                <Button variant="ghost" size="sm" onClick={reanalyze} loading={busy}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={reanalyze}
+                  loading={busy}
+                >
                   <RotateCw className="h-3.5 w-3.5" /> Re-analyse
                 </Button>
               </div>
@@ -146,28 +326,88 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
           <Card className="p-3">
             <div className="flex items-center gap-2">
               <ListChecks className="h-3.5 w-3.5 text-faint" />
-              <p className="text-[11.5px] font-medium text-ink">Analysis summary</p>
+              <p className="text-[12px] font-medium text-ink">
+                Analysis summary
+              </p>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-              Confirmed items are backed by an exact quote. Vague or conditional wording is marked Unclear, and
-              unaddressed details are listed as Missing.
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+              Confirmed items are backed by an exact quote. Vague or conditional
+              wording is marked Unclear, and unaddressed details are listed as
+              Missing.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {ORDER.map((c) => {
-                const n = project.requirements.filter((r) => r.category === c && r.status !== "superseded").length;
+                const n = project.requirements.filter(
+                  (r) => r.category === c && r.status !== "superseded",
+                ).length;
                 if (c === "excluded" && n === 0) return null;
                 return <CategoryBadge key={c} category={c} count={n} />;
               })}
             </div>
-            <p className="mono mt-2 text-[10px] text-faint">
-              Engine: {project.analysis_model === "rules-engine" ? "deterministic rules (no AI call)"
+            <p className="mono mt-2 text-[12px] text-faint">
+              Engine:{" "}
+              {project.analysis_model === "rules-engine"
+                ? "deterministic rules (no AI call)"
                 : project.analysis_model || "not run yet"}
             </p>
           </Card>
         </div>
 
-        <div className="space-y-3">
+        <div
+          role="separator"
+          aria-label="Resize request panel"
+          aria-orientation="vertical"
+          aria-valuenow={sourceWidth}
+          aria-valuemin={25}
+          aria-valuemax={60}
+          tabIndex={0}
+          className="split-handle"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              setSourceWidth((v) => Math.max(25, v - 2));
+            }
+            if (e.key === "ArrowRight") {
+              e.preventDefault();
+              setSourceWidth((v) => Math.min(60, v + 2));
+            }
+          }}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (
+              !e.currentTarget.hasPointerCapture(e.pointerId) ||
+              !splitRef.current
+            )
+              return;
+            const bounds = splitRef.current.getBoundingClientRect();
+            setSourceWidth(
+              Math.max(
+                25,
+                Math.min(60, ((e.clientX - bounds.left) / bounds.width) * 100),
+              ),
+            );
+          }}
+          onPointerUp={(e) =>
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }
+        />
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter requirement status"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="h-10 rounded-xl border border-line bg-white px-3 text-sm"
+            >
+              <option value="all">All findings</option>
+              {ORDER.map((c) => (
+                <option key={c} value={c}>
+                  {categoryMeta(c).label}
+                </option>
+              ))}
+            </select>
             <SearchField
               value={query}
               onChange={setQuery}
@@ -179,8 +419,10 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
               size="sm"
               onClick={() => {
                 const next: Record<string, boolean> = {};
-                grouped.forEach(({ category, items }) => {
-                  if (items.length) next[category] = true;
+                grouped.forEach(({ items }) => {
+                  items.forEach((r) => {
+                    next[r.id] = true;
+                  });
                 });
                 setOpen(next);
               }}
@@ -194,7 +436,8 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
 
           {project.requirements.length === 0 ? (
             <Alert tone="warn">
-              This request produced no findings. Try pasting a longer, more concrete message.
+              This request produced no findings. Try pasting a longer, more
+              concrete message.
             </Alert>
           ) : null}
 
@@ -210,29 +453,41 @@ export function RequestTab({ project, onChange }: { project: Project; onChange: 
                       "h-3.5 w-3.5",
                       category === "confirmed" && "text-accent",
                       category === "unclear" && "text-warn",
-                      category === "missing" && "text-info",
+                      category === "missing" && "text-danger",
                       category === "excluded" && "text-danger",
                     )}
                   />
-                  <h3 id={`sec-${category}`} className="text-[12.5px] font-medium text-ink">
+                  <h3
+                    id={`sec-${category}`}
+                    className="text-[13px] font-medium text-ink"
+                  >
                     {meta.label}
                   </h3>
-                  <span className="mono text-[11px] text-faint">{items.length}</span>
-                  <span className="hidden truncate text-[11px] text-faint sm:block">— {SECTION_COPY[category]}</span>
+                  <span className="mono text-[12px] text-faint">
+                    {items.length}
+                  </span>
+                  <span className="hidden truncate text-xs text-faint xl:block">
+                    — {SECTION_COPY[category]}
+                  </span>
                 </div>
 
                 {items.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-line px-3 py-3 text-[11.5px] text-faint">
+                  <div className="rounded-lg border border-dashed border-line px-3 py-3 text-[12px] text-faint">
                     Nothing here.
                   </div>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div
+                    className={`requirement-stack requirement-${category} space-y-2`}
+                  >
                     {items.map((r) => (
                       <RequirementCard
                         key={r.id}
                         req={r}
                         open={!!open[r.id]}
-                        onToggle={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}
+                        onToggle={() => {
+                          setOpen((o) => ({ ...o, [r.id]: !o[r.id] }));
+                          setSelected(r);
+                        }}
                         onSaved={onChange}
                         projectId={project.id}
                       />
@@ -283,7 +538,11 @@ function RequirementCard({
       setEditing(false);
       push({ title: "Requirement updated", tone: "success" });
     } catch (e) {
-      push({ title: "Could not save", description: e instanceof Error ? e.message : "", tone: "error" });
+      push({
+        title: "Could not save",
+        description: e instanceof Error ? e.message : "",
+        tone: "error",
+      });
     } finally {
       setSaving(false);
     }
@@ -306,17 +565,19 @@ function RequirementCard({
       onToggle={onToggle}
       summary={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[13px] font-medium text-ink">{req.title}</span>
-          {req.category === "confirmed" && req.value && req.value !== "Requested" ? (
-            <span className="text-[12px] text-muted">· {req.value}</span>
+          <span className="text-[14px] font-medium text-ink">{req.title}</span>
+          {req.category === "confirmed" &&
+          req.value &&
+          req.value !== "Requested" ? (
+            <span className="text-[13px] text-muted">· {req.value}</span>
           ) : null}
           {req.origin === "llm" ? <Badge tone="info">AI</Badge> : null}
           {req.origin === "manual" ? <Badge>Edited</Badge> : null}
-          <span className="mono ml-auto hidden text-[10px] uppercase tracking-wider text-faint sm:inline">
+          <span className="mono ml-auto hidden text-[12px] uppercase tracking-wider text-faint sm:inline">
             {req.field.replace(/_/g, " ")}
           </span>
           {!open && req.quote ? (
-            <span className="w-full truncate text-[11.5px] italic text-faint sm:hidden">
+            <span className="w-full truncate text-[12px] italic text-faint sm:hidden">
               &ldquo;{req.quote}&rdquo;
             </span>
           ) : null}
@@ -327,33 +588,59 @@ function RequirementCard({
         {req.quote ? (
           <Evidence quote={req.quote} />
         ) : (
-          <p className="text-[11.5px] text-faint">
-            No quotation: the request does not address this. Nothing was invented to fill the gap.
+          <p className="text-[12px] text-faint">
+            No quotation: the request does not address this. Nothing was
+            invented to fill the gap.
           </p>
         )}
 
         {req.explanation ? (
-          <p className="text-[12px] leading-relaxed text-muted">{req.explanation}</p>
+          <p className="text-[13px] leading-relaxed text-muted">
+            {req.explanation}
+          </p>
         ) : null}
 
         {editing ? (
           <div className="space-y-2 rounded-lg border border-line bg-bg/40 p-2.5">
             <div>
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Title</label>
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} className="h-8 text-xs" />
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Title
+              </label>
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="h-8 text-xs"
+              />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] uppercase tracking-wider text-faint">Value</label>
-              <Input value={value} onChange={(e) => setValue(e.target.value)} className="h-8 text-xs" />
+              <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
+                Value
+              </label>
+              <Input
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className="h-8 text-xs"
+              />
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="primary" loading={saving} onClick={save}>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={saving}
+                onClick={save}
+              >
                 Save
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(false)}
+              >
                 Cancel
               </Button>
-              <span className="ml-auto text-[10px] text-faint">Manual edits are marked in the brief.</span>
+              <span className="ml-auto text-[12px] text-faint">
+                Manual edits are marked in the brief.
+              </span>
             </div>
           </div>
         ) : (
@@ -366,7 +653,9 @@ function RequirementCard({
                 <Trash2 className="h-3 w-3" /> Out of scope
               </Button>
             ) : null}
-            {req.quote ? <CopyButton text={req.quote} label="Copy quote" /> : null}
+            {req.quote ? (
+              <CopyButton text={req.quote} label="Copy quote" />
+            ) : null}
           </div>
         )}
       </div>

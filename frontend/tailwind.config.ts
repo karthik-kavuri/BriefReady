@@ -28,10 +28,10 @@ const config: Config = {
       fontSize: {
         "2xs": ["0.6875rem", { lineHeight: "1rem" }],
       },
-      borderRadius: { xl: "0.75rem", "2xl": "1rem" },
+      borderRadius: { xl: "1rem", "2xl": "1.4rem" },
       boxShadow: {
-        card: "0 1px 0 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -24px rgb(0 0 0 / 0.9)",
-        pop: "0 24px 64px -24px rgb(0 0 0 / 0.85)",
+        card: "0 2px 5px -3px rgb(35 50 85 / 0.08)",
+        pop: "0 24px 70px -24px rgb(40 60 100 / 0.18)",
       },
       keyframes: {
         "fade-up": { from: { opacity: "0", transform: "translateY(6px)" }, to: { opacity: "1", transform: "none" } },

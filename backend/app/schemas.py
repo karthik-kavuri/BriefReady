@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import json
 from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
@@ -106,8 +107,15 @@ class BudgetIn(BaseModel):
 
 
 class BriefUpdate(BaseModel):
-    sections: dict
-    edited_fields: list[str] = Field(default_factory=list)
+    sections: dict = Field(max_length=40)
+    edited_fields: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("sections")
+    @classmethod
+    def _size(cls, value):
+        if len(json.dumps(value, ensure_ascii=False)) > 100_000:
+            raise ValueError("Brief content exceeds 100,000 characters")
+        return value
 
 
 class ApproveIn(BaseModel):
@@ -138,3 +146,7 @@ class ScopeDecisionIn(BaseModel):
 
 class SQLSearch(BaseModel):
     q: str = Field(default="", max_length=200)
+
+
+class OptimizeApply(BaseModel):
+    revision: str = Field(min_length=64, max_length=64)
