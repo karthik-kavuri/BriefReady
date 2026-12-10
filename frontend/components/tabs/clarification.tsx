@@ -325,7 +325,7 @@ export function ClarificationTab({
                     key={n}
                     type="button"
                     onClick={() => setNewPriority(n)}
-                    className="rounded p-0.5 text-line-strong transition-colors hover:text-warn"
+                    className="rounded-lg p-1.5 text-line-strong transition-colors hover:text-warn"
                     aria-label={`Set priority ${n}`}
                     aria-pressed={newPriority === n}
                   >
@@ -868,7 +868,7 @@ function QuestionCard({
               <button
                 key={n}
                 onClick={() => patch({ priority: n }, `Priority set to ${n}`)}
-                className="rounded p-0.5 text-line-strong transition-colors hover:text-warn"
+                className="rounded-lg p-1.5 text-line-strong transition-colors hover:text-warn"
                 aria-label={`Set priority ${n}`}
                 aria-pressed={q.priority === n}
               >

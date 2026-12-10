@@ -159,7 +159,7 @@ export function CostsTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="money-summary grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Money label="Client budget" value={t.budget_paise} />
         <Money label="Included total" value={t.total_paise} tone="accent" />
         <Money label="Essential" value={t.essential_paise} />
@@ -228,6 +228,23 @@ export function CostsTab({
         ) : null}
       </Card>
 
+      <FeatureBreakdown
+        features={project.pricing}
+        onSelect={(id) => {
+          setOpen((o) => ({ ...o, [id]: true }));
+          requestAnimationFrame(() =>
+            document.getElementById(`pricing-${id}`)?.scrollIntoView({
+              behavior: window.matchMedia(
+                "(prefers-reduced-motion: reduce)",
+              ).matches
+                ? "instant"
+                : "smooth",
+              block: "center",
+            }),
+          );
+        }}
+      />
+
       {result ? (
         <Card
           className={cn(
@@ -235,22 +252,6 @@ export function CostsTab({
             result.feasible ? "border-accent/25" : "border-warn/30",
           )}
         >
-          <FeatureBreakdown
-            features={project.pricing}
-            onSelect={(id) => {
-              setOpen((o) => ({ ...o, [id]: true }));
-              requestAnimationFrame(() =>
-                document.getElementById(`pricing-${id}`)?.scrollIntoView({
-                  behavior: window.matchMedia(
-                    "(prefers-reduced-motion: reduce)",
-                  ).matches
-                    ? "instant"
-                    : "smooth",
-                  block: "center",
-                }),
-              );
-            }}
-          />
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={result.feasible ? "accent" : "warn"}>
               {result.feasible ? "Recommendation" : "Not feasible"}
@@ -525,7 +526,7 @@ function Money({
       <p className="text-2xs uppercase tracking-[0.16em] text-faint">{label}</p>
       <p
         className={cn(
-          "mono mt-1.5 text-[18px] tracking-tight",
+          "mt-3 text-[28px] font-semibold tracking-tight tabular-nums",
           tone === "accent" && "text-accent",
           tone === "danger" && "text-danger",
           !tone && "text-ink",

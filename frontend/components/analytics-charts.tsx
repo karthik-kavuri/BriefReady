@@ -91,8 +91,6 @@ export function ClarityRing({
           <button
             key={d.name}
             onClick={() => setSelected(selected === i ? null : i)}
-            onFocus={() => setSelected(i)}
-            onBlur={() => setSelected(null)}
             aria-pressed={selected === i}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-raised"
           >

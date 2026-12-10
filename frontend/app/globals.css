@@ -501,3 +501,8 @@ button {
 .requirement-excluded > div { border-left:3px solid #a5adc0; }
 .project-overview .bento-panel { box-shadow:0 3px 14px #38476005; }
 .recharts-surface:focus-visible { outline:2px solid #6786e8; outline-offset:4px; border-radius:8px; }
+.money-summary > div { padding:24px; min-height:126px; }
+.money-summary > div:nth-child(1) { background:#e7edfc; }
+.money-summary > div:nth-child(2) { background:#e0efea; }
+.money-summary > div:nth-child(3) { background:#f0e9f8; }
+.money-summary > div:nth-child(4) { background:#fcf0de; }
