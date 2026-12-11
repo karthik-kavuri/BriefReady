@@ -506,3 +506,32 @@ button {
 .money-summary > div:nth-child(2) { background:#e0efea; }
 .money-summary > div:nth-child(3) { background:#f0e9f8; }
 .money-summary > div:nth-child(4) { background:#fcf0de; }
+
+/* Workspaces respond to their own usable width, including the sidebar. */
+main {
+  container-name: workspace;
+  container-type: inline-size;
+}
+main :where(section, article, .bento-panel, .document-page) {
+  min-width: 0;
+}
+@container workspace (max-width: 850px) {
+  .request-split { display: block; }
+  .source-panel { position: static; margin-bottom: 20px; }
+  .split-handle { display: none; }
+  .workspace-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1023px) {
+  .ui-button { min-height: 44px; }
+  .ui-button:has(> svg:only-child) { min-width: 44px; }
+  input, textarea, select, [contenteditable="true"] { font-size: 16px !important; }
+}
+@media (max-width: 639px) {
+  main { overflow-wrap: anywhere; }
+  .document-page { border-radius: 14px; }
+}
+
+@media (pointer: coarse) {
+  input, textarea, select, [contenteditable="true"] { font-size: 16px !important; }
+  .ui-button { min-height: 44px; }
+}

@@ -26,7 +26,7 @@ export function DialogContent({
       <DialogPrimitive.Content
         className={cn(
           "fixed left-1/2 top-1/2 z-[61] w-[min(520px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
-          "animate-fade-up max-h-[85dvh] overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-pop focus:outline-none",
+          "animate-fade-in max-h-[85dvh] overflow-y-auto rounded-2xl border border-line bg-surface p-4 sm:p-6 shadow-pop focus:outline-none",
           className,
         )}
       >
@@ -41,7 +41,7 @@ export function DialogContent({
               </DialogPrimitive.Description>
             ) : null}
           </div>
-          <DialogPrimitive.Close className="rounded-md p-1 text-faint hover:bg-raised hover:text-ink">
+          <DialogPrimitive.Close className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-faint hover:bg-raised hover:text-ink">
             <X className="h-4 w-4" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 /* ------------------------------------------------------------------ button */
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 whitespace-nowrap",
+  "ui-button inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 whitespace-nowrap",
   {
     variants: {
       variant: {

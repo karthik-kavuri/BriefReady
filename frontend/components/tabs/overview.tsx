@@ -161,7 +161,7 @@ export function OverviewTab({
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="workspace-columns grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
           <Card className="p-4">
             <SectionLabel>Next action</SectionLabel>

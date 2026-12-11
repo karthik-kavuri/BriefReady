@@ -163,7 +163,7 @@ export default function ProjectPage() {
   return (
     <div className="page-enter mx-auto w-full max-w-[1440px] px-4 pb-16 pt-5 sm:px-6 lg:px-10">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-full flex-1">
           <div className="flex items-center gap-1.5 text-[11px] text-faint">
             <Link href="/projects" className="hover:text-muted">
               Projects
@@ -172,7 +172,7 @@ export default function ProjectPage() {
             <span className="mono truncate">{project.id.slice(0, 8)}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-[28px] font-semibold tracking-tight">
+            <h1 className="min-w-0 max-w-full break-words text-[24px] font-semibold tracking-tight sm:text-[28px]">
               {project.name}
             </h1>
             <Button
@@ -213,8 +213,22 @@ export default function ProjectPage() {
         </Button>
       </div>
 
+      <label className="mb-5 block text-xs font-medium text-muted sm:hidden">
+        Project section
+        <select
+          aria-label="Project section"
+          value={tab}
+          onChange={(event) => changeTab(event.target.value as TabId)}
+          className="mt-2 h-12 w-full rounded-xl border border-line bg-white px-3 text-base text-ink"
+        >
+          {TABS.map(({ id, label }) => {
+            const count = badgeCount(id, project);
+            return <option key={id} value={id}>{label}{count ? ` (${count})` : ""}</option>;
+          })}
+        </select>
+      </label>
       <nav
-        className="mb-7 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1.5"
+        className="mb-7 hidden grid-cols-3 gap-1 rounded-2xl border border-line bg-white p-1.5 sm:grid xl:flex"
         aria-label="Project sections"
       >
         {TABS.map(({ id: tid, label, icon: Icon }) => {

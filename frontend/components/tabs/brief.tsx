@@ -186,7 +186,7 @@ export function BriefTab({
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="workspace-columns grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-3">
         {brief.stale ? (
           <Alert tone="warn">

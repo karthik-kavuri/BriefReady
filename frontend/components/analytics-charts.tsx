@@ -138,7 +138,7 @@ export function FeatureBreakdown({
     <section className="bento-panel p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="section-heading">Where the estimate goes</h2>
-        <div className="flex gap-4 text-xs text-muted">
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#63a7a3]" />
             Essential {inr(essential)}

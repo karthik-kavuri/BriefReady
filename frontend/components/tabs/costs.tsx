@@ -159,7 +159,7 @@ export function CostsTab({
 
   return (
     <div className="space-y-4">
-      <div className="money-summary grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="money-summary grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Money label="Client budget" value={t.budget_paise} />
         <Money label="Included total" value={t.total_paise} tone="accent" />
         <Money label="Essential" value={t.essential_paise} />
@@ -526,7 +526,7 @@ function Money({
       <p className="text-2xs uppercase tracking-[0.16em] text-faint">{label}</p>
       <p
         className={cn(
-          "mt-3 text-[28px] font-semibold tracking-tight tabular-nums",
+          "mt-3 text-[22px] sm:text-[28px] font-semibold tracking-tight tabular-nums",
           tone === "accent" && "text-accent",
           tone === "danger" && "text-danger",
           !tone && "text-ink",

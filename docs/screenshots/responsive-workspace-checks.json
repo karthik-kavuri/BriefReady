@@ -1,0 +1,182 @@
+[
+  {
+    "section": "overview",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "request",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "clarification",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "responses",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "costs",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "brief",
+    "documentWidth": 320,
+    "mainWidth": 320,
+    "width": 320
+  },
+  {
+    "section": "overview",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "request",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "clarification",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "responses",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "costs",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "brief",
+    "documentWidth": 390,
+    "mainWidth": 390,
+    "width": 390
+  },
+  {
+    "section": "overview",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "request",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "clarification",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "responses",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "costs",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "brief",
+    "documentWidth": 820,
+    "mainWidth": 820,
+    "width": 820
+  },
+  {
+    "section": "overview",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "request",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "clarification",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "responses",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "costs",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "brief",
+    "documentWidth": 1024,
+    "mainWidth": 776,
+    "width": 1024
+  },
+  {
+    "section": "overview",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  },
+  {
+    "section": "request",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  },
+  {
+    "section": "clarification",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  },
+  {
+    "section": "responses",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  },
+  {
+    "section": "costs",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  },
+  {
+    "section": "brief",
+    "documentWidth": 1440,
+    "mainWidth": 1192,
+    "width": 1440
+  }
+]

@@ -97,7 +97,7 @@ export function BriefEditor({
   return (
     <div className="rounded-xl border border-line bg-white">
       <div
-        className="sticky top-[74px] z-10 flex flex-wrap gap-1 border-b border-line bg-white p-2"
+        className="sticky top-14 lg:top-[74px] z-10 flex flex-wrap gap-1 border-b border-line bg-white p-2"
         role="toolbar"
         aria-label="Document formatting"
       >
@@ -108,7 +108,7 @@ export function BriefEditor({
             title={t.label}
             aria-pressed={t.active}
             key={t.label}
-            className={`rounded-lg p-2 ${t.active ? "bg-[#e7edfc] text-info" : "text-muted hover:bg-raised"}`}
+            className={`min-h-11 min-w-11 rounded-lg p-2 lg:min-h-0 lg:min-w-0 ${t.active ? "bg-[#e7edfc] text-info" : "text-muted hover:bg-raised"}`}
             onClick={t.action}
           >
             <t.icon className="h-4 w-4" />

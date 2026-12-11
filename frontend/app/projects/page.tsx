@@ -104,12 +104,12 @@ export default function ProjectsPage() {
             Every request, decision and agreed detail in one place.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
           <SearchField
             value={query}
             onChange={setQuery}
             placeholder="Search projects"
-            className="w-56"
+            className="w-full sm:w-56"
           />
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
