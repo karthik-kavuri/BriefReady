@@ -106,10 +106,15 @@ def clause_window(text: str, start: int, end: int, back: int = 90, fwd: int = 60
 
 def _sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
     """Sentence window that contains the span (never crosses a terminator)."""
+    # A quote may include its own sentence terminator. Search from that
+    # terminator rather than after it, or the following sentence leaks in.
+    boundary_end = end
+    while boundary_end > start and text[boundary_end - 1] in ".!?\n \t\r":
+        boundary_end -= 1
     left = max(text.rfind(".", 0, start), text.rfind("!", 0, start),
                text.rfind("?", 0, start), text.rfind("\n", 0, start))
-    rights = [pos for pos in (text.find(".", end), text.find("!", end),
-                              text.find("?", end), text.find("\n", end)) if pos != -1]
+    rights = [pos for pos in (text.find(".", boundary_end), text.find("!", boundary_end),
+                              text.find("?", boundary_end), text.find("\n", boundary_end)) if pos != -1]
     return left + 1, (min(rights) + 1 if rights else len(text))
 
 

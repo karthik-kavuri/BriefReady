@@ -1,5 +1,6 @@
 """Application configuration loaded from environment variables."""
 from functools import lru_cache
+from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +21,11 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:3000"
 
     # --- AI provider ----------------------------------------------------
+    ai_provider: Literal["gemini", "adaption"] = "gemini"
+    adaption_api_key: str = ""
+    adaption_model: str = "glm-5.2"
+    adaption_timeout_seconds: float = 75.0
+    adaption_max_output_tokens: int = 8192
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
     gemini_timeout_seconds: float = 6.0

@@ -5,6 +5,7 @@ import logging
 import re
 
 from app.services import ai, rules
+from app.services.input_guard import mask_directives
 from app.schemas import AIItem
 from pydantic import ValidationError
 from app.services.evidence import classify_modifier, validate_quote
@@ -25,16 +26,51 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
-def _key(f: Finding) -> str:
-    return _norm(f.title)
+SINGLE_FACTS = {"budget", "deadline", "page_count", "payment_gateway", "hosting", "content_ownership"}
+
+
+def _feature_key(title: str) -> str:
+    for canonical, pattern, _ in rules.FEATURES:
+        match = re.search(pattern, title, re.I)
+        if match:
+            rest = set(_norm(title[:match.start()] + " " + title[match.end():]).split())
+            descriptors = {"patient", "table", "clinic", "photographer", "restaurant", "product",
+                           "online", "client", "later", "no", "system", "website", "app", "portal",
+                           "store", "flow", "feature", "processing", "integration", "functionality",
+                           "required", "support", "modern", "a", "an", "with", "without", "not", "needed", "shopping", "browsing"}
+            if rest <= descriptors:
+                return _norm(canonical)
+    words = [w[:-1] if w.endswith("s") and not w.endswith("ss") else w
+             for w in _norm(title).split() if w not in {"feature", "functionality", "required", "no"}]
+    return " ".join(words)
+
+
+def _duplicate(existing: Finding, title: str, field: str, category: str,
+               start: int, end: int, quote: str) -> bool:
+    if existing.category == "missing":
+        return False
+    if existing.field == field and existing.title.startswith("Conflicting"):
+        return True
+    if existing.category != category:
+        return False
+    if field == "feature" and existing.field == "feature":
+        return _feature_key(existing.title) == _feature_key(title)
+    if existing.field != field:
+        return False
+    if _norm(existing.title) == _norm(title):
+        return True
+    overlap = min(existing.end, end) > max(existing.start, start)
+    if field in SINGLE_FACTS and overlap:
+        return True
+    if existing.title.startswith("Vague term:") and overlap:
+        return _norm(existing.value) in _norm(title + " " + quote)
+    return False
 
 
 def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tuple[Extraction, dict]:
     """Add AI findings that survive evidence and semantic validation."""
     stats = {"ai_returned": len(ai_items), "ai_accepted": 0, "ai_rejected_quote": 0,
              "ai_downgraded": 0, "ai_duplicate": 0}
-    existing = {_key(f) for f in rule_extraction.findings}
-    existing_titles = " | ".join(existing)
 
     for item in ai_items:
         try:
@@ -72,19 +108,45 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             category = "unclear"
             stats["ai_downgraded"] += 1
 
-        # 3. Dedupe against rule findings (title or strong overlap).
-        key = _norm(title)
-        if key in existing or key in existing_titles:
+        # Provider labels must describe an actual gateway, not the act of paying.
+        if field in {"feature", "integrations"} and re.search(
+                r"(?:online|website|on-site)\s+payments?|payments?.*(?:online|website)", title, re.I):
+            field, title = "feature", "Online payments"
+        if field == "payment_gateway" and re.search(
+                r"(?:pay|payment).*?(?:on the website|online|website)|website payment", title + " " + quote, re.I):
+            field, title = "feature", "Online payments"
+        canonical_title = _feature_key(title)
+        known_features = {_norm(name) for name, _, _ in rules.FEATURES}
+        if field in {"integrations", "other", "payment_gateway"} and canonical_title in known_features:
+            field = "feature"
+        if field == "payment_gateway" and category == "excluded" and re.search(r"payments?", title, re.I):
+            field, title = "feature", "Online payments"
+        # A plain model label cannot promote the same evidence already known
+        # to be vague, conditional, or approximate.
+        if category == "confirmed" and any(
+                f.field == field and f.category == "unclear" and f.quote
+                and (check.start <= f.start and check.end >= f.end
+                     or f.start <= check.start and f.end >= check.end)
+                for f in rule_extraction.findings):
+            category = "unclear"
+            stats["ai_downgraded"] += 1
+        if field == "feature":
+            canonical = _feature_key(title)
+            for name, _, _ in rules.FEATURES:
+                if _norm(name) == canonical:
+                    title = name
+                    break
+        if any(_duplicate(f, title, field, category, check.start, check.end, quote)
+               for f in rule_extraction.findings):
             stats["ai_duplicate"] += 1
             continue
-        if any(key and key in e for e in existing if len(key) > 5):
-            stats["ai_duplicate"] += 1
-            continue
+        rule_extraction.findings = [f for f in rule_extraction.findings
+                                   if not (f.field == field and f.category == "missing")]
 
         finding = Finding(
             field=field,
             title=title[:80],
-            value=str(item.get("value", "") or "")[:300],
+            value=str(item.get("value", "") or (quote if field != "feature" else ""))[:300],
             category=category,
             quote=quote,
             start=check.start,
@@ -94,9 +156,17 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             origin="llm",
         )
         rule_extraction.findings.append(finding)
-        existing.add(key)
         stats["ai_accepted"] += 1
 
+    confirmed_features = {f.title for f in rule_extraction.findings if f.field == "feature" and f.category == "confirmed"}
+    rule_extraction.has_payments = "Online payments" in confirmed_features
+    rule_extraction.has_admin = "Admin dashboard" in confirmed_features
+    for required, enabled in [("payment_gateway", rule_extraction.has_payments),
+                              ("admin_scope", rule_extraction.has_admin)]:
+        if enabled and not any(f.field == required for f in rule_extraction.findings):
+            rule_extraction.findings.append(rules._missing(required,
+                "Payment provider" if required == "payment_gateway" else "Admin dashboard scope",
+                "The feature is requested but its details are not specified."))
     order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}
     rule_extraction.findings.sort(key=lambda f: (order.get(f.category, 9), -f.confidence, f.title))
     return rule_extraction, stats
@@ -108,6 +178,7 @@ def analyze(source: str, use_ai: bool = True) -> tuple[Extraction, dict]:
         "ai_returned": 0, "ai_accepted": 0, "ai_rejected_quote": 0,
         "ai_downgraded": 0, "ai_duplicate": 0,
     }}
+    source = mask_directives(source)
     extraction = rules.extract(source)
 
     if not use_ai:
@@ -115,7 +186,7 @@ def analyze(source: str, use_ai: bool = True) -> tuple[Extraction, dict]:
         return extraction, diag
     if not ai.is_configured():
         diag["ai_status"] = "not_configured"
-        diag["ai_detail"] = "GEMINI_API_KEY is not set, so the deterministic engine produced this analysis."
+        diag["ai_detail"] = "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis."
         return extraction, diag
 
     try:

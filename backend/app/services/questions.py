@@ -56,6 +56,9 @@ def generate(extraction: Extraction) -> list[dict]:
             text = lib[0] if lib else TEMPLATES.get(f.field, f"What should we confirm about {f.title.lower()}?")
             if lib:
                 priority = lib[1]
+        elif f.title.startswith("Conflicting"):
+            text = ("The request contains conflicting " + ("budget amounts" if f.field == "budget" else "delivery dates") + ". Which one should we use?")
+            priority = 5
         else:
             label = ""
             m = re.search(r"\u201c([^\u201d]+)\u201d", f.title)

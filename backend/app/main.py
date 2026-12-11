@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.services import ai
 from app.db import run_migrations
 from app.routers import brief, clarify, money, projects
 from app.session import get_session  # noqa: F401 - imported so the cookie dependency is registered
@@ -49,8 +50,9 @@ def health():
     return {
         "status": "ok",
         "environment": settings.environment,
-        "ai_configured": bool(settings.gemini_api_key),
-        "model": settings.gemini_model if settings.gemini_api_key else "rules-only",
+        "ai_configured": ai.is_configured(),
+        "ai_provider": settings.ai_provider,
+        "model": ai.model_name() if ai.is_configured() else "rules-only",
     }
 
 

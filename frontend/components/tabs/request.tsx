@@ -347,9 +347,16 @@ export function RequestTab({
             <p className="mono mt-2 text-[12px] text-faint">
               Engine:{" "}
               {project.analysis_model === "rules-engine"
-                ? "deterministic rules (no AI call)"
+                ? "rules analysis"
                 : project.analysis_model || "not run yet"}
             </p>
+            {project.analysis_error ? (
+              <Alert tone="warn" className="mt-3">
+                AI analysis was unavailable. This result uses rules and may miss
+                reworded or unusual requirements. {project.analysis_error} You can
+                re-analyse when the provider is available.
+              </Alert>
+            ) : null}
           </Card>
         </div>
 

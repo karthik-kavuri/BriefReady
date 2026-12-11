@@ -20,6 +20,7 @@ from app.services import extraction as extraction_service
 from app.services import pricing as pricing_service
 from app.services import questions as question_service
 from app.services.rules import _fmt_inr
+from app.services.input_guard import mask_directives
 
 DESIGN_WORDS = re.compile(
     r"\b(white|black|dark|light|blue|green|red|orange|purple|grey|gray|colour|color|brand|logo"
@@ -178,9 +179,14 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         project.client_budget_paise = ex.budget_paise
         project.budget_source = "client"
 
+    if (ex.budget_paise is None and project.budget_source == "client"
+            and "budget" not in answered_fields
+            and any(f.field == "budget" and f.category == "unclear" for f in ex.findings)):
+        project.client_budget_paise = None
+
     project.status = "analyzed"
     project.analysis_state = "done"
-    project.analysis_error = ""
+    project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
     project.last_model = (diag.get("model") or "") if diag.get("engine") == "hybrid" else "rules-engine"
     db.commit()
 
@@ -330,7 +336,9 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     db.add(response)
     db.flush()
 
+    text = mask_directives(text)
     ex, diag = extraction_service.analyze(text, use_ai=use_ai)
+    project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
     project.last_model = diag.get("model") or "rules-engine"
 
     answered: list[dict] = []

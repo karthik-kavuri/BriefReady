@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dc_field
 
-from app.services.evidence import classify_modifier, validate_quote
+from app.services.evidence import classify_modifier, validate_quote, _sentence_bounds
 
 # --------------------------------------------------------------------------
 # Lexicons
@@ -213,6 +213,8 @@ def _money_to_paise(num: str, unit: str | None) -> int:
 
 
 def extract(text: str) -> Extraction:
+    from app.services.input_guard import mask_directives
+    text = mask_directives(text)
     ex = Extraction()
     seen: dict[str, Finding] = {}
 
@@ -297,7 +299,7 @@ def extract(text: str) -> Extraction:
                 "technical": "performance_target",
             }.get(group, "acceptance_criteria")
             seen[key] = Finding(
-                field=group_question if label not in {"quickly", "soon", "asap"} else "deadline",
+                field=("security_requirements" if label == "secure" else group_question) if label not in {"quickly", "soon", "asap"} else "deadline",
                 title=f"Vague term: \u201c{m.group(0)}\u201d",
                 value=m.group(0),
                 category="unclear",
@@ -326,7 +328,8 @@ def extract(text: str) -> Extraction:
         end = start + len(quote)
         ex.budget_paise = paise
         ex.budget_quote = quote
-        window = text[max(0, start - 60): end + 60]
+        sentence_start, sentence_end = _sentence_bounds(text, start, end)
+        window = text[sentence_start:sentence_end]
         approx = re.search(r"\b(around|approximately|roughly|about|approx\.?|flexible|rough)\b", window, re.I)
         seen["budget"] = Finding(
             field="budget", title="Client budget",
@@ -379,13 +382,17 @@ def extract(text: str) -> Extraction:
     for name, pattern in PAYMENT_PROVIDERS:
         m = re.search(pattern, text, re.I)
         if m:
-            ex.payment_provider = name
-            ex.payment_quote = m.group(0)
+            modifier = classify_modifier(text, m.start(), m.end())
+            category = "excluded" if modifier == "negated" else "unclear" if modifier in {"conditional", "uncertain"} else "confirmed"
+            if category == "confirmed":
+                ex.payment_provider = name
+                ex.payment_quote = m.group(0)
             seen["payment_gateway"] = Finding(
                 field="payment_gateway", title="Payment provider",
-                value=name, category="confirmed",
+                value=name, category=category,
                 quote=m.group(0), start=m.start(), end=m.end(),
-                explanation="The client named the payment provider.", confidence=0.9,
+                explanation="The named provider is " + ("confirmed." if category == "confirmed" else "excluded." if category == "excluded" else "not yet confirmed."),
+                confidence=0.9,
             )
 
     # ---- responsibilities ---------------------------------------------
@@ -428,6 +435,38 @@ def extract(text: str) -> Extraction:
             value=quote, category="confirmed",
             quote=quote, start=start, end=start + len(quote),
             explanation="Acceptance criteria are stated in the request.", confidence=0.75,
+        )
+
+    # Contradictory amounts or dates are decisions, not agreed facts.
+    if len({amount for amount, _, _ in budget_matches}) > 1:
+        first = min(pos for _, _, pos in budget_matches)
+        last = max(pos + len(quote) for _, quote, pos in budget_matches)
+        quote = text[first:last]
+        ex.budget_paise = None
+        ex.budget_quote = quote
+        seen["budget"] = Finding(
+            field="budget", title="Conflicting budgets", value="Needs confirmation",
+            category="unclear", quote=quote, start=first, end=last,
+            explanation="Conflicting budget amounts are stated. Confirm the approved maximum before estimating.",
+            confidence=0.95, priority=5,
+        )
+    date_spans = sorted({(m.start(), m.end(), m.group().strip())
+                         for pattern in DEADLINE_PATTERNS for m in pattern.finditer(text)})
+    # Nested patterns describing the same date are one occurrence.
+    dates = [row for row in date_spans if not any(
+        other[0] <= row[0] and other[1] >= row[1] and other[:2] != row[:2]
+        for other in date_spans)]
+    distinct_dates = {re.sub(r"^(?:by|on|before)\s+", "", value.lower()) for _, _, value in dates}
+    if len(distinct_dates) > 1:
+        first = min(row[0] for row in dates)
+        last = max(row[1] for row in dates)
+        ex.deadline_text = ""
+        ex.deadline_quote = text[first:last]
+        seen["deadline"] = Finding(
+            field="deadline", title="Conflicting deadlines", value="Needs confirmation",
+            category="unclear", quote=text[first:last], start=first, end=last,
+            explanation="Conflicting delivery dates are stated. Confirm which date applies.",
+            confidence=0.95, priority=5,
         )
 
     # ---- missing decisions --------------------------------------------

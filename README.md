@@ -211,16 +211,39 @@ Set `BACKEND_URL` if the API is not on `http://127.0.0.1:8000`. The `/api` rewri
 
 ### AI configuration (optional)
 
+Select a provider in `backend/.env`. Keep API keys server-side and out of Git.
+
 ```bash
-GEMINI_API_KEY=...            # server-side only
-GEMINI_MODEL=gemini-3.6-flash # the exact model is recorded on each project
+AI_PROVIDER=gemini
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-3.1-flash-lite
+GEMINI_TIMEOUT_SECONDS=20
 ```
 
-Without a key the app is fully usable: the deterministic engine produces the analysis
-and `/api/health` reports `"model": "rules-only"`. With a key, Gemini output is merged
-only if every returned quote passes the evidence gate and semantic gate. If the provider
-fails, the reply is still processed deterministically and the response payload reports
-`ai_status: "failed"` instead of pretending the AI worked.
+To use Adaption credits instead:
+
+```bash
+AI_PROVIDER=adaption
+ADAPTION_API_KEY=...
+ADAPTION_MODEL=glm-5.2
+ADAPTION_TIMEOUT_SECONDS=75
+ADAPTION_MAX_OUTPUT_TOKENS=8192
+```
+
+Restart the backend after editing these settings. Model availability depends on the
+Adaption account. The integration uses Adaption's Chat Completions API with structured
+JSON output and disables completion storage. Adaption requests are not automatically
+retried, preventing duplicate credit usage after an uncertain response.
+
+`/api/health` reports the selected provider, configured model and whether its key is
+present and AI is enabled. This configuration check does not prove a successful AI
+request; an analysis returning `diagnostic.ai_status: "ok"` does. Existing analyses
+retain the model that produced them until reanalysis.
+
+Without the selected provider's key, the deterministic engine produces the analysis.
+AI findings pass the same evidence and semantic validation for both providers. Provider
+errors fall back to rules and return `ai_status: "failed"`. Keys and raw upstream error
+bodies are never included in those diagnostics.
 
 ---
 

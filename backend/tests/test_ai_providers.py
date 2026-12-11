@@ -1,0 +1,83 @@
+"""Provider routing, safe failures, and evidence validation without live API calls."""
+import json
+import httpx
+import pytest
+from app.config import settings
+from app.services import ai
+from app.services.extraction import analyze
+
+
+@pytest.fixture
+def adaption(monkeypatch):
+    monkeypatch.setattr(settings, 'ai_provider', 'adaption')
+    monkeypatch.setattr(settings, 'adaption_api_key', 'test-secret')
+    monkeypatch.setattr(settings, 'ai_enabled', True)
+    original_client = httpx.Client
+    requests = []
+    def connect(body, status=200):
+        def handle(request):
+            requests.append(request)
+            return httpx.Response(status, json=body)
+        monkeypatch.setattr(ai.httpx, 'Client', lambda **kwargs: original_client(
+            transport=httpx.MockTransport(handle), **kwargs))
+    return connect, requests
+
+
+def test_adaption_payload_and_evidence_gate(adaption):
+    connect, requests = adaption
+    items = [
+        {'title': 'Barcode scanning', 'field': 'feature', 'category': 'confirmed',
+         'quote': 'barcode scanning'},
+        {'title': 'Invented export', 'field': 'feature', 'category': 'confirmed',
+         'quote': 'Export all data to Excel'},
+    ]
+    connect({'choices': [{'finish_reason': 'stop', 'message': {
+        'content': json.dumps({'requirements': items})}}]})
+    extraction, diag = analyze('Build an app with barcode scanning.')
+    assert diag['ai_status'] == 'ok'
+    assert diag['model'] == settings.adaption_model
+    assert diag['ai_accepted'] == 1
+    assert diag['ai_rejected_quote'] == 1
+    assert any(f.title == 'Barcode scanning' for f in extraction.findings)
+    payload = json.loads(requests[0].content)
+    assert str(requests[0].url) == ai.ADAPTION_ENDPOINT
+    assert requests[0].headers['authorization'] == 'Bearer test-secret'
+    assert payload['store'] is False
+    assert payload['response_format']['json_schema']['schema']['type'] == 'object'
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize('status', [401, 402, 429, 500])
+def test_errors_fall_back_without_leaking_key_or_retrying(adaption, status):
+    connect, requests = adaption
+    connect({'error': 'test-secret private upstream details'}, status)
+    _, diag = analyze('Build a portfolio website.')
+    assert diag['ai_status'] == 'failed'
+    assert diag['engine'] == 'rules'
+    assert str(status) in diag['ai_detail']
+    assert 'test-secret' not in diag['ai_detail']
+    assert len(requests) == 1
+
+
+def test_malformed_output_falls_back(adaption):
+    connect, _ = adaption
+    connect({'choices': [{'message': {'content': 'not json'}}]})
+    _, diag = analyze('Build a portfolio website.')
+    assert diag['ai_status'] == 'failed'
+
+
+def test_missing_selected_key_does_not_use_other_account(monkeypatch):
+    monkeypatch.setattr(settings, 'ai_provider', 'adaption')
+    monkeypatch.setattr(settings, 'adaption_api_key', '')
+    monkeypatch.setattr(settings, 'gemini_api_key', 'other-account')
+    assert not ai.is_configured()
+    _, diag = analyze('Build a portfolio website.')
+    assert diag['ai_status'] == 'not_configured'
+
+
+def test_gemini_routing_preserved(monkeypatch):
+    monkeypatch.setattr(settings, 'ai_provider', 'gemini')
+    monkeypatch.setattr(settings, 'gemini_api_key', 'test-key')
+    monkeypatch.setattr(settings, 'ai_enabled', True)
+    monkeypatch.setattr(ai, '_extract_gemini', lambda text: [{'quote': text}])
+    assert ai.extract_requirements('hello') == [{'quote': 'hello'}]

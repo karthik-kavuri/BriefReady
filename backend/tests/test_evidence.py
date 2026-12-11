@@ -54,3 +54,16 @@ def test_trailing_negation_detected():
     src = "The admin dashboard is not needed."
     i = src.index("admin")
     assert classify_modifier(src, i, i + 15) == "negated"
+
+
+def test_full_sentence_quote_does_not_inherit_next_sentences_condition():
+    source = "Certificates are required. We might add live chat later."
+    quote = "Certificates are required."
+    assert classify_modifier(source, 0, len(quote)) == "plain"
+    start = source.index("live chat")
+    assert classify_modifier(source, start, start + len("live chat")) == "conditional"
+
+
+def test_full_sentence_quote_does_not_inherit_next_sentences_uncertainty():
+    source = "Budget INR 40,000. Maybe we will launch later."
+    assert classify_modifier(source, 0, len("Budget INR 40,000.")) == "plain"

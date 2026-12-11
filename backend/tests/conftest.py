@@ -9,6 +9,8 @@ TEST_DB = ROOT / "test_briefready.db"
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{TEST_DB}")
 os.environ.setdefault("AI_ENABLED", "true")
 os.environ.setdefault("GEMINI_API_KEY", "")
+os.environ["AI_PROVIDER"] = "gemini"
+os.environ["ADAPTION_API_KEY"] = ""
 os.environ.setdefault("RATE_LIMIT_PER_MINUTE", "1000")
 
 import pytest  # noqa: E402
