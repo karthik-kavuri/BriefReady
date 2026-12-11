@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -27,12 +28,12 @@ import {
   Input,
 } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
-import { OverviewTab } from "@/components/tabs/overview";
-import { RequestTab } from "@/components/tabs/request";
-import { ClarificationTab } from "@/components/tabs/clarification";
-import { ResponsesTab } from "@/components/tabs/responses";
-import { CostsTab } from "@/components/tabs/costs";
-import { BriefTab } from "@/components/tabs/brief";
+const OverviewTab = dynamic(() => import("@/components/tabs/overview").then(m => m.OverviewTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
+const RequestTab = dynamic(() => import("@/components/tabs/request").then(m => m.RequestTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
+const ClarificationTab = dynamic(() => import("@/components/tabs/clarification").then(m => m.ClarificationTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
+const ResponsesTab = dynamic(() => import("@/components/tabs/responses").then(m => m.ResponsesTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
+const CostsTab = dynamic(() => import("@/components/tabs/costs").then(m => m.CostsTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
+const BriefTab = dynamic(() => import("@/components/tabs/brief").then(m => m.BriefTab), { loading: () => <div role="status" className="py-6 text-sm text-muted">Opening section…</div> });
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutPanelTop },

@@ -14,6 +14,7 @@ export function PasteBox({
   placeholder,
   submitLabel = "Analyze request",
   compact,
+  hideGuidance,
 }: {
   onSubmit: (text: string) => void;
   onSample?: () => void;
@@ -24,6 +25,7 @@ export function PasteBox({
   placeholder?: string;
   submitLabel?: string;
   compact?: boolean;
+  hideGuidance?: boolean;
 }) {
   const [text, setText] = React.useState("");
   const [showPrivacy, setShowPrivacy] = React.useState(false);
@@ -110,10 +112,10 @@ export function PasteBox({
           ⌘ / Ctrl + Enter
         </span>
       </div>
-      <p className="mt-4 text-xs leading-relaxed text-muted">
+      {!hideGuidance && <p className="mt-4 text-xs leading-relaxed text-muted">
         You’ll receive a draft brief, deliverables checklist and prioritized
         client questions.
-      </p>
+      </p>}
       <div className="mt-4 border-t border-line pt-3">
         <button
           onClick={() => setShowPrivacy(!showPrivacy)}

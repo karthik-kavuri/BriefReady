@@ -36,7 +36,6 @@ export default function DashboardPage() {
   const { push } = useToast();
   const [projects, setProjects] = React.useState<ProjectSummary[] | null>(null);
   const [loading, setLoading] = React.useState(false);
-  const [sampleLoading, setSampleLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState(false);
   React.useEffect(() => {
@@ -66,19 +65,6 @@ export default function DashboardPage() {
       setLoading(false);
     }
   };
-  const sample = async () => {
-    setSampleLoading(true);
-    setError(null);
-    try {
-      const p = await api.createSample();
-      router.push(`/projects/${p.id}?tab=request`);
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not analyze the example",
-      );
-      setSampleLoading(false);
-    }
-  };
   const list = projects ?? [];
   const total = (key: keyof ProjectSummary["stats"]) =>
     list.reduce((n, p) => n + (p.stats[key] ?? 0), 0);
@@ -93,7 +79,7 @@ export default function DashboardPage() {
   );
 
   return (
-    <div className="dashboard page-enter">
+    <div className="dashboard">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow mb-2">Your workspace, a little clearer</p>
@@ -115,14 +101,14 @@ export default function DashboardPage() {
         )}
       </header>
 
-      <div className="bento stagger">
+      <div className="bento">
         <div className="bento-panel">
           <PasteBox
             onSubmit={analyse}
-            onSample={sample}
             loading={loading}
-            sampleLoading={sampleLoading}
             error={error}
+            hideGuidance
+            placeholder="Paste the client’s project request here…"
           />
         </div>
         <aside className="bento-panel insight-panel">
@@ -219,7 +205,7 @@ export default function DashboardPage() {
               <div>
                 <p className="font-medium">Your first project starts above.</p>
                 <p className="mt-1 text-sm leading-relaxed text-muted">
-                  Paste a message or try the example. We’ll save the brief here
+                  Paste a client message to get started. We’ll save the brief here
                   automatically.
                 </p>
               </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import * as React from "react";
@@ -19,7 +20,7 @@ import {
 import { cn, compactInr } from "@/lib/utils";
 import { api } from "@/lib/api";
 import type { ProjectSummary } from "@/lib/types";
-import { CommandPalette } from "@/components/command-palette";
+const CommandPalette = dynamic(() => import("@/components/command-palette").then(m => m.CommandPalette), { ssr: false });
 import { Button } from "@/components/ui/primitives";
 
 const NAV = [
@@ -154,7 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 width={2172}
                 height={724}
                 priority
-                unoptimized
+                sizes="208px"
                 className={cn("max-w-none", compact ? "h-11 w-[132px]" : "h-[57px] w-[172px] lg:h-[69px] lg:w-[208px]")}
               />
             </span>
@@ -293,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Menu className="h-4 w-4" />
           </Button>
           <Link href="/" className="flex-1" aria-label="BriefReady home">
-            <Image src="/briefready-logo.png" alt="BriefReady" width={150} height={50} unoptimized className="h-[50px] w-[150px]" />
+            <Image src="/briefready-logo.png" alt="BriefReady" width={150} height={50} sizes="150px" className="h-[50px] w-[150px]" />
           </Link>
           <Button
             variant="ghost"
@@ -327,11 +328,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
-      <CommandPalette
+      {commandOpen && <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
         projects={recent}
-      />
+      />}
     </div>
   );
 }

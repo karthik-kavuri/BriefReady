@@ -49,16 +49,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+const pendingProjectLists = new Map<string, Promise<{ projects: ProjectSummary[] }>>();
+
 export const api = {
   health: () =>
     request<{ status: string; ai_configured: boolean; model: string }>(
       "/api/health",
     ),
 
-  listProjects: (q = "") =>
-    request<{ projects: ProjectSummary[] }>(
+  listProjects: (q = "") => {
+    const pending = pendingProjectLists.get(q);
+    if (pending) return pending;
+    const task = request<{ projects: ProjectSummary[] }>(
       `/api/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`,
-    ),
+    ).finally(() => pendingProjectLists.delete(q));
+    pendingProjectLists.set(q, task);
+    return task;
+  },
 
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
 
