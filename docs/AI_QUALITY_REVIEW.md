@@ -1,8 +1,12 @@
+# Historical AI review
+
+This file records an earlier GLM 5.2 pass and is not the current release configuration. Current provider: Adaption GLM 5.3 Flash; current measurements and test counts: [Evaluation](EVALUATION.md).
+
 # BriefReady AI reliability review — 11 December 2026
 
 ## Current result
 
-BriefReady now uses GLM 5.2 through Adaption with low reasoning effort, an 8,192-token output allowance and a 75-second provider timeout. The previous DeepSeek setup completed 7 of 10 examples with AI; GLM completed all 10 without truncation. The ten-case GLM run took 12.34–29.07 seconds per request (median 20.54 seconds). Two later targeted calls also succeeded; one took approximately 60 seconds. These are sample measurements, not a latency guarantee.
+That earlier pass used GLM 5.2 through Adaption with low reasoning effort, an 8,192-token output allowance and a 75-second provider timeout. The previous DeepSeek setup completed 7 of 10 examples with AI; GLM completed all 10 without truncation. The ten-case GLM run took 12.34–29.07 seconds per request (median 20.54 seconds). Two later targeted calls also succeeded; one took approximately 60 seconds. These are sample measurements, not a latency guarantee.
 
 ## Problems resolved
 

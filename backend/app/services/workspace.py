@@ -663,6 +663,14 @@ def decide_scope_change(db: Session, change: ScopeChange, decision: str) -> Scop
     else:
         raise ValueError("Decision must be yes, no or later.")
 
+    if decision == "yes":
+        for q in db.scalars(select(Question).where(Question.project_id == project.id, Question.field == "feature", Question.status == "open")).all():
+            if _norm(change.feature_name) in _norm(q.text):
+                q.status = "answered"
+                q.answer = change.proposed_scope
+                q.answer_quote = change.quote
+                q.answer_response_id = change.response_id
+                q.answered_at = _now()
     change.decided_at = _now()
     project.status = "clarifying"
     db.commit()
@@ -856,9 +864,10 @@ def compose_brief(db: Session, project: Project) -> dict:
     unresolved: list[Requirement] = []
     unresolved_fields: set[str] = set()
     for r in unclear + missing:
-        if r.field in unresolved_fields:
+        decision_key = r.field + (":" + r.title if r.field == "feature" else "")
+        if decision_key in unresolved_fields:
             continue
-        unresolved_fields.add(r.field)
+        unresolved_fields.add(decision_key)
         unresolved.append(r)
 
     overview = ""

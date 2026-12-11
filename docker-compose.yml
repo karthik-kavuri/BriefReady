@@ -8,8 +8,10 @@ services:
       # Set to "true" when the site is served over HTTPS.
       COOKIE_SECURE: "false"
       ALLOWED_ORIGINS: http://localhost:3000
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      AI_PROVIDER: adaption
+      ADAPTION_API_KEY: ${ADAPTION_API_KEY:-}
+      ADAPTION_MODEL: ${ADAPTION_MODEL:-glm-5.3-flash}
+      ADAPTION_TIMEOUT_SECONDS: ${ADAPTION_TIMEOUT_SECONDS:-25}
       AI_ENABLED: ${AI_ENABLED:-true}
     volumes:
       - briefready-data:/data

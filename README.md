@@ -64,7 +64,7 @@ Next.js 15 (App Router, TypeScript, Tailwind)   :3000
 FastAPI + Pydantic + SQLAlchemy                 :8000
   │
   ├── deterministic rules engine (always available)
-  ├── Adaption AI structured output (glm-5.2, optional Gemini support)
+  ├── Adaption AI structured output (glm-5.3-flash, optional Gemini support)
   ├── evidence gate + semantic support gate
   └── SQLite (WAL, foreign keys ON, Alembic migrations)
 ```
@@ -85,7 +85,7 @@ backend/
     main.py            FastAPI app, cookie/session wiring, migrations on startup
     config.py          environment settings
     db.py              engine, SQLite pragmas, Alembic bootstrap
-    models.py          10 SQLAlchemy tables
+    models.py          11 SQLAlchemy tables
     schemas.py         Pydantic request/response validation
     serializers.py     API JSON contract
     session.py         anonymous session cookie
@@ -94,14 +94,14 @@ backend/
     services/
       rules.py         deterministic extractor, lexicon, missing-decision library
       evidence.py      quote validation, clause-level conditionals, semantic support
-      ai.py            Adaption AI (glm-5.2) & Gemini structured-output clients
+      ai.py            Adaption AI (glm-5.3-flash) & Gemini structured-output clients
       extraction.py    hybrid merge with evidence + semantic gates
       questions.py     question generation and per-field dedupe
       pricing.py       feature hints, essential/optional defaults
       knapsack.py      0/1 knapsack optimiser
       workspace.py     all state transitions, brief composition, conflicts
   alembic/             migration 0001 (initial schema)
-  tests/               143 tests
+  tests/               164 tests
 frontend/
   app/                 dashboard, project list, project workspace
   components/tabs/     overview, request, clarification, responses, costs, brief
@@ -216,7 +216,7 @@ Select a provider in `backend/.env`. Keep API keys server-side and out of Git.
 ```bash
 AI_PROVIDER=adaption
 ADAPTION_API_KEY=...
-ADAPTION_MODEL=glm-5.2
+ADAPTION_MODEL=glm-5.3-flash
 ADAPTION_TIMEOUT_SECONDS=25
 ADAPTION_MAX_OUTPUT_TOKENS=8192
 ```
@@ -255,7 +255,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-**108 tests pass** (last run: 10 Dec 2026). Coverage includes:
+**164 tests pass** (final independent run: 11 Dec 2026). Coverage includes:
 
 - full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
 - exact-quote offsets and fabricated-quote rejection;
@@ -300,17 +300,16 @@ Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 ## Honest limitations
 
 - Projects are **browser-bound** (anonymous cookie). There is no account recovery.
-- The shipped preview runs on local SQLite. On an ephemeral host, the DB file (or a
+- Production uses SQLite on a persistent Railway volume. Local development also uses SQLite. On an ephemeral host, the DB file (or a
   managed Postgres URL) must be on persistent storage. See
   [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`glm-5.2`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
+- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`glm-5.3-flash`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
 - Estimates are illustrative, editable starting points — not market quotes.
-- No client feedback sessions or 30-case human-annotated F1 benchmark were run for this
-  round. The test suite measures invariants (quote validity, semantic gating, clause-level conditionals, isolation, and 500 randomized Knapsack comparisons).
+- No independent human feedback study or complete human-annotated F1 benchmark was run. The test suite measures invariants (quote validity, semantic gating, clause-level conditionals, isolation, and 1,000 randomized Knapsack comparisons).
 
 ## AI use and contribution
 
-Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`glm-5.2`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
+Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`glm-5.3-flash`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
 
 
 ## Public links
@@ -318,12 +317,16 @@ Kavuri Karthik is the named solo participant and supplied the product requiremen
 - Live application: https://briefready-workspace.vercel.app/ (Vercel frontend + Railway backend)
 - Source repository: https://github.com/karthik-kavuri/BriefReady
 
+## Final independent audit
+
+The latest code audit and its limits are in [Final audit](docs/FINAL_AUDIT.md). Submission materials are in [Submission pack](docs/SUBMISSION.md).
+
 ## Round 2 verification summary
 
 The workspace uses a light Bento Intelligence design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor, downloadable PDF brief export, and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
 
-Current results and limits are recorded in [Evaluation](docs/EVALUATION.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **143 tests** alongside **500/500** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
+Current results and limits are recorded in [Evaluation](docs/EVALUATION.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **164 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
 
-The local review preview is available at http://localhost:3001 while its services run. It uses an isolated review database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
+The final local audit used http://localhost:3001 with an isolated SQLite database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
 
 The second frontend pass adds Motion page and accordion transitions, a shared navigation indicator, Recharts clarification and feature-cost charts, requirement and question status filters, contextual tooltips and expandable saved versions. Charts and the rich-text editor load on demand to keep the first request screen responsive.

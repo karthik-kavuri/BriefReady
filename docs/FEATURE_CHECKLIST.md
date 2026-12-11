@@ -1,36 +1,32 @@
-# Enhancement completion checklist
+# Final feature checklist
 
-Reviewed 10 December 2026.
+11 December 2026. Test evidence and limits: [Evaluation](EVALUATION.md).
 
-| Area | State | Implementation |
+| Area | Status | Verified behavior |
 | --- | --- | --- |
-| No-login core workflow | Implemented | Paste, analyze, evidence review, immediate brief, questions and checklist |
-| Light bento redesign | Implemented | Dashboard, shared navigation, project layouts and semantic colors |
-| Anonymous project isolation | Implemented | Server-owned sessions and owner-scoped resources |
-| Project management | Implemented | Create, open, search, rename and delete |
-| Request management | Implemented | Edit, replace and clear while retaining source snapshots |
-| Exact source highlighting | Implemented | Request and response evidence, resizable desktop panels |
-| Clarification | Implemented | Add, edit, delete, priority, search, copy and matched answers |
-| Scope decisions | Implemented | Individual acceptance, rejection and persistent deferral |
-| Conflicts | Implemented | Old/new evidence and explicit choice |
-| Response history | Implemented | Messages, historical answer summaries, new questions, filters, decisions and applied cost deltas |
-| Cost editing | Implemented | Prices, optional inclusion, priorities and essential classification |
-| Knapsack optimization | Implemented | Integer money, deterministic ties, explicit recommendation and atomic guarded application |
-| Rich-text brief | Implemented | Tiptap formatting, save, copy, preview and evidence panel |
-| PDF saving | Browser print | Preview offers native print/save-as-PDF |
-| Deliverables | Implemented | Add, edit, delete, search, copy, completion and scope-origin labels |
-| Approved versions | Implemented | Immutable snapshots, search, preview, compare, copy and restore |
-| Command palette | Implemented | Search actual project names and workspace actions, keyboard navigation |
-| Animation and accessibility | Partial | CSS transitions, counters, progress bars, loading, reduced motion and focus states. Full accessibility audit pending |
-| Semantic evidence reliability | Partial | Exact evidence, schema and modifier validation. Full entailment validation pending |
-| Dependency intelligence | Partial | Optimizer extension exists. Project dependency authoring and graph pending |
-| Secret handling | Partial | Server-side keys and privacy notice. Automatic redaction pending |
-| Automated verification | Verified | 108 backend tests, TypeScript check and production frontend build |
-| Thirty labelled cases | Verified focal labels | Thirty authored classification targets with evidence assertions. Complete extraction F1 pending |
-| Gemini account model | Verified | Configured model listed as available. Live generation timed out |
-| Public project link | Pending | Requires a persistent backend host connection |
-| Public repository link | Pending | Repository has no remote configured |
-| Updated PDF | Prepared locally | Actual screenshots, implementation, test results, limits and contribution disclosure |
-| User research metrics | Pending | No user-study or satisfaction results claimed |
-
-The local preview uses a separate review database. Existing application data was retained. After verification, the normal backend was restarted against its existing database and the additive migration was applied after a backup.
+| No-login core workflow | Implemented | Paste, genuine analysis, original text, immediate editable brief |
+| Editable example | Implemented | Homepage sample fills input; user can edit and run real analysis |
+| Requirement review | Implemented | Confirmed/Unclear/Missing/Excluded, exact quotes, offsets, search/highlighting |
+| Semantic safeguards | Implemented, bounded | Schema, conservative lexical support, negation, conditional and uncertainty gates |
+| Arbitrary domains | Implemented, bounded | AI domain extraction plus explicit-objective fallback; unusual wording may be missed |
+| Project management | Implemented | Create, rename, switch, search, confirmation before deletion, refresh persistence |
+| Anonymous isolation | Verified | Project and child authorization enforced on backend |
+| Clarification | Implemented | Priority, related decision, add/edit/delete, answer/source, search, expand/collapse, copy |
+| Client replies | Implemented | Evidence-backed matching, proposed changes, conflicts and newly identified questions |
+| Scope intelligence | Implemented | Independent Yes/No/Later, additions/removals and explicit future-phase deferrals |
+| Response history | Implemented | Subsequent messages only, timestamps, answers, proposals, decisions and applied deltas |
+| Editable estimates | Implemented | INR prices, essential/optional, priority, inclusion, search and actual-data charts |
+| Knapsack | Verified | Independent DP, integer money, stable ties, free options, revision-checked manual application |
+| Brief and checklist | Implemented | Section/rich-text edits, copying, proposed vs confirmed checklist, delivery-only ticks |
+| PDF export | Implemented | Direct pdfmake download, proposal styling; native print remains available |
+| Approved versions | Verified | Immutable snapshots, preview, copy, PDF, compare and restore into working draft |
+| Responsive UI | Verified sample | Eight views at five measured CSS widths; no document overflow in 40 cases |
+| Accessibility | Partial | Labels, skip link, keyboard commands, Radix dialogs, reduced motion; full WCAG/assistive-device audit pending |
+| Security | Verified sample | Backend keys, input limits, safe rendering, ownership tests, dependency scans; no pen-test claim |
+| Persistent deployment | Verified | Vercel + Railway SQLite volume, pre-redeploy fixture retained |
+| Public website/repository | Verified | Existing public URLs return 200 without sign-in |
+| Full extraction F1 | Unverified | No independently annotated complete dataset |
+| Genuine human feedback | Unavailable | Agent testing is not represented as user feedback |
+| Dependency graph | Planned Round 3 | Helper adjusts dependencies after DP; no graph authoring or global constrained optimum claim |
+| Test traceability | Planned Round 3 | Proposed acceptance criteria linked to requirements and tests |
+| Multi-scenario simulator | Planned Round 3 | Saved alternatives without changing current scope |

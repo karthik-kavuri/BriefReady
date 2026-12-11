@@ -520,6 +520,7 @@ function ScopeChangeCard({
   const { push } = useToast();
   const [busy, setBusy] = React.useState<string | null>(null);
   const isAdd = change.change_type === "add";
+  const isModify = change.change_type === "modify";
 
   const decide = async (decision: "yes" | "no" | "later") => {
     setBusy(decision);
@@ -529,7 +530,7 @@ function ScopeChangeCard({
       push({
         title:
           decision === "yes"
-            ? `${change.feature_name} ${isAdd ? "added to" : "removed from"} scope`
+            ? `${change.feature_name} ${isModify ? "scope updated" : isAdd ? "added to scope" : "removed from scope"}`
             : decision === "no"
               ? `${change.feature_name} rejected`
               : "Kept for review",
@@ -553,7 +554,7 @@ function ScopeChangeCard({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={isAdd ? "accent" : "danger"}>
           {isAdd ? <Plus className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
-          {isAdd ? "Addition" : "Removal"}
+          {isModify ? "Modification" : isAdd ? "Addition" : "Removal"}
         </Badge>
         <span className="text-[14px] font-medium text-ink">
           {change.feature_name}

@@ -143,3 +143,12 @@ def test_large_budget_conflict_preserves_exact_amount_and_updates_answer(client)
     client.post('/api/conflicts/'+c['id']+'/resolve',json={'choice':'accept_new'})
     current=client.get('/api/projects/'+p['id']).json()
     assert current['budget_paise']==14444450
+
+
+def test_all_conditional_features_appear_in_brief_and_approval_answers_question(client):
+    p=client.post('/api/projects',json={'request_text':'Build a website. Live chat and an admin dashboard would be nice if the budget permits.'}).json()
+    assert {'Live chat','Admin dashboard'} <= set(p['brief']['sections']['outstanding_decisions'])
+    out=client.post('/api/projects/'+p['id']+'/responses',json={'text':'Add live chat now.'}).json()['project']
+    c=next(c for c in out['scope_changes'] if c['feature_name']=='Live chat')
+    out=client.post('/api/scope-changes/'+c['id']+'/decision',json={'decision':'yes'}).json()['project']
+    assert not any(q['field']=='feature' and 'Live chat' in q['text'] and q['status']=='open' for q in out['questions'])

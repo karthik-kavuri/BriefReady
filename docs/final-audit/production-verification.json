@@ -1,0 +1,16 @@
+{
+  "release": "0ab5043",
+  "health": {
+    "status": "ok",
+    "environment": "production",
+    "revision": "0ab5043",
+    "ai_configured": true,
+    "ai_provider": "adaption",
+    "model": "glm-5.3-flash"
+  },
+  "retained_project_status": 200,
+  "foreign_read_status": 404,
+  "homepage_status": 200,
+  "repository_status": 200,
+  "frontend_revision": "0ab5043"
+}

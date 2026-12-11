@@ -1,62 +1,101 @@
-# Verification results
+# Verification results - 11 December 2026
 
-Reviewed on 11 December 2026 using the existing project and an isolated test database.
+Final independent audit baseline f13d6e3; product audit release 0ab5043, followed by
+small scope-label/checklist corrections documented in the final release record.
+Detailed gates and limitations: [Final audit](FINAL_AUDIT.md).
 
 ## Automated checks
 
-- Backend suite completed with **143 passing tests** (`pytest -q`, 0.87s).
-- **500 / 500** randomized 0/1 Knapsack vs brute-force optimal comparisons passed, including zero-budget + zero-cost optional feature edge cases.
-- TypeScript type checking (`tsc --noEmit`), ESLint (`next lint`), and Next.js production build (`next build`) completed with zero errors or warnings.
-- Source whitespace validation completed successfully.
-- Alembic upgraded a database from revision `0001_initial` to `0002_response_evidence`. Fresh database creation is exercised by the API test suite.
+- **164 backend tests passed**, zero failures, two test-client dependency deprecation warnings.
+- Baseline independently reproduced: **143 passing tests**. **21 added tests** cover the newly found failures.
+- **1,000/1,000** seeded random independent-feature knapsack cases matched exhaustive
+  brute force, including zero-price options. Seed 20261211; 0–9 optional items.
+- Thirty developer-authored focal classification labels pass: **30/30**. These are
+  not independently annotated complete requests and do not establish full F1.
+- TypeScript, ESLint and optimized Next.js build pass. `next lint` itself emits a
+  framework deprecation notice; there are no lint violations.
+- Dependency audits after updates: npm **0 known vulnerabilities**; pip-audit
+  **0 known vulnerabilities** in the resolved requirements. Snapshot results, not
+  a future security guarantee.
+- Common credential-pattern scan over nine baseline reachable commits: no matching
+  files. This is a limited pattern scan, not proof that every possible secret format
+  is absent. Only .env.example is tracked; live .env remains ignored.
 
-The suite includes 30 authored requests with one focal expected classification each. All 30 focal labels and their source quotation invariants pass. These are developer-authored regression labels. They do not provide a complete human annotation of each request and do not establish overall extraction precision, recall or F1.
+## Genuine Adaption measurements
 
-New regression coverage includes preserving original quotations and later answers after request replacement, immutable rich-text approval snapshots, manual-edit protection, deferred scope visibility in statistics and briefs, actual accepted-change cost deltas, preventing duplicate scope application, deterministic optimizer tie-breaking, atomic optimizer application, stale recommendation rejection and preventing unrelated replies from reopening an answered deadline.
+Provider endpoint: `https://api.prod.adaptionlabs.ai/api/v1/chat/completions`.
+GLM 5.2 failed two fresh local calls at 26.06/26.31 seconds with a 25-second read
+limit and a production call after **75.80 seconds** under the old live timeout.
+An authenticated model listing succeeded. A GLM 5.3 Flash availability probe and
+then two five-case extraction passes succeeded. The **final recorded five calls**:
 
-## Browser checks
+| Case | Seconds | Provider result |
+| --- | ---: | --- |
+| Minimal website | 3.711 | Hybrid, successful |
+| Internal ML tool | 5.333 | Hybrid, successful |
+| Complex clothing site | 8.183 | Hybrid, successful |
+| Prompt injection only | 1.453 | Successful empty extraction; no imagined requirements |
+| Learning platform synonyms | 6.126 | Hybrid, successful |
 
-The local browser exercise covered the following flow using genuine backend requests.
+Median **5.333 s**, worst **8.183 s**, success **5/5**. The sub-15-second median
+target is met in this small local sample, not established for arbitrary traffic.
+The final deterministic gates were also replayed against the saved genuine raw
+provider output without further billing: **27/27 exact source quotations valid**.
+Agent inspection found **0 unsupported confirmed claims among 16 confirmed
+findings in these five requests**. Duplicate descriptions of the ML objective
+are supported, but may still require user consolidation. This is agent review,
+not independent human validation. Raw inputs, provider items and results:
+[recorded evaluation](final-audit/live-adaption.json).
 
-1. Paste and analyze the supplied e-commerce scenario.
-2. Open the immediate draft before answering questions.
-3. Select a requirement and verify its phrase is highlighted in the source.
-4. Open the rich-text editor, add a manual note and save it.
-5. Process the first client reply and verify five answered questions.
-6. Process additions and removal proposals independently. Reject dashboard removal, defer tracking and accept Google login.
-7. Verify the deferred tracking proposal remains visible and actionable.
-8. Process the revised budget and inspect both supporting quotations.
-9. Accept the new budget of INR 35,000.
-10. Generate a recommendation of INR 34,000, apply it and verify INR 1,000 remains.
-11. Use command search and keyboard navigation to open a project.
-12. Inspect the mobile request layout. The observed document width equals the viewport width, with no horizontal document overflow.
-13. Restart the review API and verify stored projects remain accessible in the same anonymous session.
+Full requirement precision, recall, F1 and full classification accuracy remain
+**unverified**: no complete independently annotated ground truth was available.
+Do not interpret exact quote validity or focal-label accuracy as semantic F1.
+Available account credits and account-specific rate limits remain unverified.
+No automatic billable retry is made after a timeout, rate limit or provider error.
+MockTransport tests separately simulate timeout, 401, 402, 429, 500 and malformed JSON.
 
-Desktop and mobile screenshots in `docs/screenshots/` are captures of the running application. The review environment uses localhost port 3001 and an isolated SQLite file. Browser state from early test runs can contain questions generated before the subsequent deduplication fix. The final API regression suite verifies that fix.
+## Browser evidence
 
-## Adaption AI verification
+Actual computer interaction tested the no-login homepage, editable sample input,
+minimal and complex request analysis, source evidence, immediate brief, copying,
+rich-text edit/save, PDF download, checklist completion, approval, replies,
+independent Yes/No/Later decisions, conflict resolution, history search/expansion,
+price editing, recommendation/application, command search and version comparison.
 
-BriefReady uses **Adaption AI (`glm-5.2`)** as the primary configured provider (migrated from Gemini to utilize available API credits). During live verification on 11 December 2026, `GET /api/health` on both local and deployed (`https://briefready-workspace.vercel.app/api/health`) instances reported `"ai_configured": true, "ai_provider": "adaption", "model": "glm-5.2"`. Live extraction calls to `api.prod.adaptionlabs.ai` timed out (`ReadTimeout`), and the backend cleanly fell back to the deterministic rules engine without faking AI output. The default `ADAPTION_TIMEOUT_SECONDS` was reduced from `75` to `25` so upstream timeouts fall back before proxy limits.
+A fresh workspace on the production deployment domain completed the clothing
+scenario with GLM 5.3 Flash and all three supplied replies. Photos and descriptions
+remain distinct; payments stay excluded; the admin remains conditional; budget
+changes require a decision; later Google login creates an independent deferral
+modification; the explicit page list answers the pages question. The older approved
+version still displayed INR 40,000 and no later pages while the working draft showed
+INR 35,000 and the new pages. No genuine client approval was claimed.
 
-Provider errors never produce fabricated AI output. The application returns its actual rules-based analysis and identifies that engine. A proxy timeout allowance accommodates operator-configured upstream timeouts.
+All eight views (home, project list and six project sections) were checked at actual
+CSS widths **320, 390, 820, 1024 and 1440**: **40/40** had no document horizontal
+overflow. Browser zoom required calibrated viewport overrides; actual innerWidth
+was recorded. A transient ERR_NETWORK_CHANGED interrupted one check; a fresh tab
+resumed the remaining four. See [measurements](final-audit/responsive.json).
+Screenshots in `screenshots/final-audit/` are genuine local/production captures.
 
-## Measurements still outstanding
-
-- Full extraction F1 against independently annotated requirements.
-- Unsupported semantic confirmation rate across an independently reviewed dataset.
-- Median end-to-end analysis latency on a deployed service.
-- Three-user usability comparison, preparation-time savings and satisfaction scores.
-- Load behavior, distributed rate limiting, physical-device accessibility and full WCAG audit.
-- Public deployment and durable hosting restart/redeploy verification.
+Production HTTP verification confirmed public 200 responses, frontend/backend
+release revisions, a retained pre-redeploy project (200), and a stranger denied
+that same project (404). A new anonymous browser workspace required no sign-in.
+Production log review found startup INFO lines and pip's root-user warning marked
+as error-level by the platform; no application traceback was observed in that sample.
 
 ## Reproduce
 
 ```sh
-cd backend
-.venv/bin/pytest -q
-cd ../frontend
+backend/.venv/bin/python -m pytest -q backend/tests
+backend/.venv/bin/python scripts/verify_optimizer.py
+cd frontend
+npm ci
 npm run typecheck
+npm run lint
 npm run build
+npm audit
 ```
 
-For the isolated preview used during review, the API runs on port 8001 and the frontend on port 3001 with `BACKEND_URL=http://127.0.0.1:8001` and `NEXT_DIST_DIR=.next-preview`.
+Run `pip-audit -r backend/requirements.txt` from a separate audit environment.
+Live model tests consume credits and depend on provider availability; automated
+pytest runs use mocked/disabled credentials and do not bill Adaption.
