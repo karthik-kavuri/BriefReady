@@ -64,8 +64,8 @@ Next.js 15 (App Router, TypeScript, Tailwind)   :3000
 FastAPI + Pydantic + SQLAlchemy                 :8000
   │
   ├── deterministic rules engine (always available)
-  ├── Gemini structured output (optional accelerator)
-  ├── evidence gate + semantic gate
+  ├── Adaption AI structured output (glm-5.2, optional Gemini support)
+  ├── evidence gate + semantic support gate
   └── SQLite (WAL, foreign keys ON, Alembic migrations)
 ```
 
@@ -93,15 +93,15 @@ backend/
     routers/           projects, clarify, money, brief
     services/
       rules.py         deterministic extractor, lexicon, missing-decision library
-      evidence.py      quote validation, negation/conditional classification
-      ai.py            Gemini structured-output client
+      evidence.py      quote validation, clause-level conditionals, semantic support
+      ai.py            Adaption AI (glm-5.2) & Gemini structured-output clients
       extraction.py    hybrid merge with evidence + semantic gates
       questions.py     question generation and per-field dedupe
       pricing.py       feature hints, essential/optional defaults
       knapsack.py      0/1 knapsack optimiser
       workspace.py     all state transitions, brief composition, conflicts
   alembic/             migration 0001 (initial schema)
-  tests/               108 tests
+  tests/               143 tests
 frontend/
   app/                 dashboard, project list, project workspace
   components/tabs/     overview, request, clarification, responses, costs, brief
@@ -214,20 +214,20 @@ Set `BACKEND_URL` if the API is not on `http://127.0.0.1:8000`. The `/api` rewri
 Select a provider in `backend/.env`. Keep API keys server-side and out of Git.
 
 ```bash
+AI_PROVIDER=adaption
+ADAPTION_API_KEY=...
+ADAPTION_MODEL=glm-5.2
+ADAPTION_TIMEOUT_SECONDS=25
+ADAPTION_MAX_OUTPUT_TOKENS=8192
+```
+
+To use Gemini instead:
+
+```bash
 AI_PROVIDER=gemini
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-3.1-flash-lite
 GEMINI_TIMEOUT_SECONDS=20
-```
-
-To use Adaption credits instead:
-
-```bash
-AI_PROVIDER=adaption
-ADAPTION_API_KEY=...
-ADAPTION_MODEL=glm-5.2
-ADAPTION_TIMEOUT_SECONDS=75
-ADAPTION_MAX_OUTPUT_TOKENS=8192
 ```
 
 Restart the backend after editing these settings. Model availability depends on the
@@ -303,30 +303,26 @@ Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 - The shipped preview runs on local SQLite. On an ephemeral host, the DB file (or a
   managed Postgres URL) must be on persistent storage. See
   [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-- The hybrid Gemini path is implemented and covered by validation tests, but this
-  environment had **no API key**, so it was not exercised against the live provider.
-  The app reports this truthfully rather than faking AI output.
+- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`glm-5.2`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
 - Estimates are illustrative, editable starting points — not market quotes.
-- No client feedback sessions or 30-case labelled F1 benchmark were run for this
-  round. The test suite measures invariants (quote validity, gating, isolation), not
-  human-rated extraction accuracy.
+- No client feedback sessions or 30-case human-annotated F1 benchmark were run for this
+  round. The test suite measures invariants (quote validity, semantic gating, clause-level conditionals, isolation, and 500 randomized Knapsack comparisons).
 
 ## AI use and contribution
 
-Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. The supplied prompt describes initial development with Antigravity. Codex implemented the frontend enhancement and reliability pass, added regression coverage and updated the documentation. Earlier individual contributions have not been independently verified. The runtime app uses Gemini only when an
-operator supplies a key, and every Gemini output is independently verified against the
-source text. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
+Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`glm-5.2`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
 
 
-## Public source
+## Public links
 
-https://github.com/karthik-kavuri/BriefReady
+- Live application: https://briefready-workspace.vercel.app/ (Vercel frontend + Railway backend)
+- Source repository: https://github.com/karthik-kavuri/BriefReady
 
-## December 10 enhancement
+## Round 2 verification summary
 
-The workspace now uses a light bento design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
+The workspace uses a light Bento Intelligence design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor, downloadable PDF brief export, and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
 
-Current results and limits are recorded in [Evaluation](docs/EVALUATION.md) and the [Round 2 report](docs/ROUND2_REPORT.md). Public deployment and a repository remote remain pending. The configured Gemini model is available in the account model list, while the live generation attempt timed out and used the disclosed rules fallback.
+Current results and limits are recorded in [Evaluation](docs/EVALUATION.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **143 tests** alongside **500/500** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
 
 The local review preview is available at http://localhost:3001 while its services run. It uses an isolated review database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
 

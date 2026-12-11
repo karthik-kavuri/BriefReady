@@ -67,3 +67,26 @@ def test_full_sentence_quote_does_not_inherit_next_sentences_condition():
 def test_full_sentence_quote_does_not_inherit_next_sentences_uncertainty():
     source = "Budget INR 40,000. Maybe we will launch later."
     assert classify_modifier(source, 0, len("Budget INR 40,000.")) == "plain"
+
+
+def test_clause_level_conditional_expressions():
+    cases = [
+        ("We need a website. Add live chat if the budget permits.", "live chat", "conditional"),
+        ("An admin dashboard would be nice if the budget permits.", "admin dashboard", "conditional"),
+        ("Add a blog if possible.", "blog", "conditional"),
+        ("Preferably add dark mode.", "dark mode", "conditional"),
+        ("Customers can browse products, though we might add Razorpay later.", "browse products", "plain"),
+        ("Customers can browse products, though we might add Razorpay later.", "Razorpay", "conditional"),
+        ("Add live chat, if the budget permits.", "live chat", "conditional"),
+    ]
+    for src, span, expected in cases:
+        idx = src.index(span)
+        assert classify_modifier(src, idx, idx + len(span)) == expected, (src, span)
+
+
+def test_semantic_support_rejects_unrelated_quote():
+    from app.services.evidence import supports_claim
+
+    assert not supports_claim("Facial recognition", "feature", "Requested", "Build a website for my bakery.")
+    assert supports_claim("E-commerce store", "feature", "Requested", "Customers should be able to browse products and place orders.")
+    assert supports_claim("Online payments", "feature", "Requested", "pay on the website")

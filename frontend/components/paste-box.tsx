@@ -29,14 +29,32 @@ export function PasteBox({
 }) {
   const [text, setText] = React.useState("");
   const [showPrivacy, setShowPrivacy] = React.useState(false);
+  const [stageIdx, setStageIdx] = React.useState(0);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const busy = loading || sampleLoading;
+  const STAGES = [
+    "Reviewing client request…",
+    "Extracting requirements…",
+    "Validating supporting evidence…",
+    "Identifying missing decisions & questions…",
+    "Generating your editable draft brief…",
+  ];
   const submit = () => {
     if (text.trim().length >= 8 && !busy) onSubmit(text.trim());
   };
   React.useEffect(() => {
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
+  React.useEffect(() => {
+    if (!busy) {
+      setStageIdx(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setStageIdx((i) => (i < STAGES.length - 1 ? i + 1 : i));
+    }, 1800);
+    return () => window.clearInterval(id);
+  }, [busy, STAGES.length]);
   return (
     <section className={cn("request-composer", compact && "!p-4")}>
       <div className="mb-4 flex items-center justify-between gap-2">
@@ -83,7 +101,7 @@ export function PasteBox({
           className="mt-3 flex items-center gap-2 rounded-xl bg-[#edf0fc] p-3 text-sm text-info"
         >
           <Sparkles className="h-4 w-4 animate-pulse" />
-          Checking requirements and evidence, then preparing your draft…
+          {STAGES[stageIdx]}
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">

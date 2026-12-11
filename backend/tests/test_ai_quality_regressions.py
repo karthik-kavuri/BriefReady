@@ -161,3 +161,20 @@ def test_website_payment_feature_also_requires_gateway_question():
         title='Website Payment',field='feature',category='confirmed',quote='pay on the website')])
     assert any(f.title=='Online payments' for f in ex.findings)
     assert [f.category for f in ex.findings if f.field=='payment_gateway'] == ['missing']
+
+
+def test_unsupported_ai_claim_is_rejected_even_with_valid_substring_quote():
+    source = 'Build a website for my bakery.'
+    ex, diag = merge(source, rules.extract(source), [
+        dict(title='Facial recognition', field='feature', category='confirmed', quote='Build a website for my bakery.')
+    ])
+    assert diag['ai_rejected_quote'] == 1
+    assert not any(f.title == 'Facial recognition' for f in ex.findings)
+
+
+def test_conditional_clause_live_chat_not_confirmed():
+    source = 'We need a website. Add live chat if the budget permits.'
+    ex = rules.extract(source)
+    by_title = {f.title: f for f in ex.findings}
+    assert by_title['Website'].category == 'confirmed'
+    assert by_title['Live chat'].category == 'unclear'

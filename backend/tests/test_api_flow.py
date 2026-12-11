@@ -259,3 +259,36 @@ def test_manual_question_priority_and_answer(client):
     assert cleared.status_code == 200
     assert cleared.json()["status"] == "open"
     assert cleared.json()["answer"] == ""
+
+
+def test_section11_clothing_ecommerce_workflow(client):
+    req = (
+        "Build a modern e-commerce website for my clothing business. Customers should be able to "
+        "browse products and place orders. Do not include online payments right now, but we might add "
+        "Razorpay later. I can provide product photos. My maximum budget is INR 40,000. I need it ASAP. "
+        "An admin dashboard would be nice if the budget permits."
+    )
+    resp = (
+        "Actually, my maximum budget is INR 35,000. Add live order tracking and a product search feature. "
+        "I can provide all product descriptions. Complete the website within 30 days from approval."
+    )
+    r = client.post("/api/projects", json={"request_text": req})
+    assert r.status_code == 201
+    p = r.json()
+    pid = p["id"]
+    by_title = {x["title"]: x for x in p["requirements"]}
+    assert by_title["E-commerce store"]["category"] == "confirmed"
+    assert by_title["Online payments"]["category"] == "excluded"
+    assert by_title["Admin dashboard"]["category"] == "unclear"
+    assert p["budget_paise"] == 4_000_000
+    assert any(x["field"] == "deadline" and x["category"] == "unclear" for x in p["requirements"])
+    assert any(x["field"] == "content_ownership" and x["category"] == "confirmed" for x in p["requirements"])
+    assert any(x["field"] == "payment_gateway" and x["category"] == "unclear" for x in p["requirements"])
+
+    r1 = client.post(f"/api/projects/{pid}/responses", json={"text": resp})
+    assert r1.status_code == 201
+    ws = r1.json()["project"]
+    assert any(c["field"] == "budget" and c["previous_value"] == "INR 40,000" for c in ws["conflicts"])
+    adds = {c["feature_name"] for c in ws["scope_changes"] if c["change_type"] == "add"}
+    assert "Live order tracking" in adds
+    assert any(q["field"] == "deadline" and q["status"] == "answered" for q in ws["questions"])

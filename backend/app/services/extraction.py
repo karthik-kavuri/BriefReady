@@ -8,7 +8,7 @@ from app.services import ai, rules
 from app.services.input_guard import mask_directives
 from app.schemas import AIItem
 from pydantic import ValidationError
-from app.services.evidence import classify_modifier, validate_quote
+from app.services.evidence import classify_modifier, supports_claim, validate_quote
 from app.services.rules import Extraction, Finding
 
 log = logging.getLogger("briefready.extraction")
@@ -98,6 +98,12 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
 
         # Store the source's exact characters after tolerant matching.
         quote = source[check.start:check.end]
+
+        # 1b. Semantic relevance gate: reject quotes that do not support the claim.
+        if not supports_claim(title, field, str(item.get("value", "")), quote):
+            stats["ai_rejected_quote"] += 1
+            log.info("rejected AI item without semantic support: %s", title)
+            continue
 
         # 2. Semantic gate: negation and conditionals outrank the model's label.
         modifier = classify_modifier(source, check.start, check.end)

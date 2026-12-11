@@ -99,7 +99,7 @@ def optimize(
         )
 
     budget = max(0, int(budget))
-    if budget <= 0:
+    if budget <= 0 and not (essential_total == 0 and any(i.cost == 0 for i in optional)):
         return OptimizationResult(
             feasible=False,
             essential_total=essential_total,

@@ -1,12 +1,12 @@
 # Verification results
 
-Reviewed on 10 December 2026 using the existing project and an isolated local review database.
+Reviewed on 11 December 2026 using the existing project and an isolated test database.
 
 ## Automated checks
 
-- Backend suite completed with **108 passing tests** and three dependency deprecation warnings.
-- TypeScript type checking completed successfully.
-- Next.js production compilation, lint, type validation and static-page generation completed successfully.
+- Backend suite completed with **143 passing tests** (`pytest -q`, 0.87s).
+- **500 / 500** randomized 0/1 Knapsack vs brute-force optimal comparisons passed, including zero-budget + zero-cost optional feature edge cases.
+- TypeScript type checking (`tsc --noEmit`), ESLint (`next lint`), and Next.js production build (`next build`) completed with zero errors or warnings.
 - Source whitespace validation completed successfully.
 - Alembic upgraded a database from revision `0001_initial` to `0002_response_evidence`. Fresh database creation is exercised by the API test suite.
 
@@ -34,9 +34,9 @@ The local browser exercise covered the following flow using genuine backend requ
 
 Desktop and mobile screenshots in `docs/screenshots/` are captures of the running application. The review environment uses localhost port 3001 and an isolated SQLite file. Browser state from early test runs can contain questions generated before the subsequent deduplication fix. The final API regression suite verifies that fix.
 
-## Gemini verification
+## Adaption AI verification
 
-The configured model `gemini-3.6-flash` appears in the API account's model listing with content-generation support. A live extraction attempt timed out and the application explicitly used its deterministic rules fallback. The observed diagnostic attempt took 19.54 seconds with the then-current eight-second timeout and two attempts. The default timeout was subsequently reduced to six seconds and waiting after the final attempt was removed. A successful live Gemini extraction and its latency remain unverified.
+BriefReady uses **Adaption AI (`glm-5.2`)** as the primary configured provider (migrated from Gemini to utilize available API credits). During live verification on 11 December 2026, `GET /api/health` on both local and deployed (`https://briefready-workspace.vercel.app/api/health`) instances reported `"ai_configured": true, "ai_provider": "adaption", "model": "glm-5.2"`. Live extraction calls to `api.prod.adaptionlabs.ai` timed out (`ReadTimeout`), and the backend cleanly fell back to the deterministic rules engine without faking AI output. The default `ADAPTION_TIMEOUT_SECONDS` was reduced from `75` to `25` so upstream timeouts fall back before proxy limits.
 
 Provider errors never produce fabricated AI output. The application returns its actual rules-based analysis and identifies that engine. A proxy timeout allowance accommodates operator-configured upstream timeouts.
 

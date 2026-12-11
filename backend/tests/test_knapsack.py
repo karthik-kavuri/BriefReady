@@ -80,3 +80,12 @@ def test_dependency_extension_is_reported():
 def test_zero_cost_feature_is_selectable():
     r = optimize(0, 1_000, [Item("free", 0, 5)])
     assert r.selected == ["free"]
+
+
+def test_zero_budget_selects_zero_cost_optional_features():
+    r = optimize(0, 0, [Item("Free SSL", 0, 4), Item("Paid chat", 1_000, 5)])
+    assert r.feasible is True
+    assert r.selected == ["Free SSL"]
+    assert r.deferred == ["Paid chat"]
+    assert r.optimized_total == 0
+    assert r.remaining == 0

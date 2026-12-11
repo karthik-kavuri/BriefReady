@@ -17,7 +17,10 @@ NEGATION = re.compile(
 )
 CONDITIONAL = re.compile(
     r"\b(might|may|could|possibly|maybe|perhaps|considering|at some point|later|in future|future"
-    r"|optional|optionally|not sure|thinking about|would like|nice to have|would be (?:good|great)"
+    r"|optional|optionally|not sure|thinking about|would like|nice to have|nice-to-have"
+    r"|would be (?:good|great|nice|helpful|ideal)|preferably|ideally|depending on"
+    r"|if possible|if (?:the )?(?:budget|time|schedule|timeline) (?:permits?|allows?)"
+    r"|if (?:needed|necessary|feasible|applicable)"
     r"|eventually|tbd|to be decided)\b",
     re.I,
 )
@@ -118,16 +121,40 @@ def _sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
     return left + 1, (min(rights) + 1 if rights else len(text))
 
 
+def _clause_bounds(text: str, s_start: int, s_end: int, start: int, end: int) -> tuple[int, int]:
+    """Return the clause containing [start, end] inside [s_start, s_end]."""
+    sentence = text[s_start:s_end]
+    rel_start = max(0, start - s_start)
+    rel_end = max(rel_start, end - s_start)
+    split_re = re.compile(
+        r"[;]|,\s*(?:and|but|though|although|however|whereas)?\s*|\b(?:but|though|although|however|whereas)\b",
+        re.I,
+    )
+    c_start, c_end = 0, len(sentence)
+    for m in split_re.finditer(sentence):
+        if m.end() <= rel_start:
+            c_start = m.end()
+        elif m.start() >= rel_end:
+            # Keep an immediately attached ", if ..." conditional tail with this clause.
+            tail = sentence[m.end():]
+            if re.match(r"^\s*if\b", tail, re.I):
+                continue
+            c_end = m.start()
+            break
+    return s_start + c_start, s_start + c_end
+
+
 def classify_modifier(text: str, start: int, end: int) -> str:
     """Return 'negated' | 'conditional' | 'uncertain' | 'plain' for a span.
 
-    Everything is evaluated inside the containing sentence, so a condition in
-    one sentence cannot leak into the next one.
+    Evaluated at the clause level inside the containing sentence so a condition
+    in one clause cannot leak into an unrelated confirmed clause.
     """
     s_start, s_end = _sentence_bounds(text, start, end)
+    c_start, c_end = _clause_bounds(text, s_start, s_end, start, end)
     before = text[s_start:start]
     after = text[end:s_end]
-    sentence = text[s_start:s_end]
+    clause = text[c_start:c_end]
 
     # Negation attached before the span ("we do not need Google login").
     cut = max(before.rfind(","), before.rfind(" but "), before.rfind(" and "))
@@ -140,8 +167,77 @@ def classify_modifier(text: str, start: int, end: int) -> str:
                 after, re.I):
         return "negated"
 
-    if CONDITIONAL.search(sentence) or CONDITION_IF.search(sentence):
+    if CONDITIONAL.search(clause) or CONDITION_IF.search(clause):
         return "conditional"
-    if UNCERTAIN.search(sentence):
+    if UNCERTAIN.search(clause):
         return "uncertain"
     return "plain"
+
+
+_SEMANTIC_STOP = {
+    "the", "a", "an", "and", "or", "for", "with", "without", "to", "of", "in", "on", "at", "by",
+    "is", "are", "was", "were", "be", "will", "would", "can", "could", "should", "may", "might",
+    "from", "as", "into", "that", "this", "it", "we", "i", "you", "they", "our", "my", "your",
+    "required", "needed", "requested", "feature", "functionality", "capability", "module", "option",
+    "support", "system", "platform", "solution", "service", "tool", "area", "flow", "vague", "term",
+}
+
+_SYNONYM_GROUPS: list[set[str]] = [
+    {"ecommerce", "store", "shop", "webshop", "sell", "selling", "products", "product", "orders", "order", "catalogue", "catalog", "cart", "checkout"},
+    {"payment", "payments", "pay", "paying", "gateway", "razorpay", "stripe", "paypal", "paytm", "phonepe", "cashfree", "upi", "billing"},
+    {"admin", "administrator", "dashboard", "panel", "portal", "backoffice", "cms", "manage", "management"},
+    {"login", "signin", "signup", "auth", "authentication", "oauth", "account", "accounts", "google", "register", "registration"},
+    {"mobile", "responsive", "phone", "smartphone", "android", "ios", "app"},
+    {"tracking", "track", "shipment", "delivery", "status", "live"},
+    {"search", "searchable", "filter", "filters", "find", "lookup"},
+    {"booking", "book", "reservation", "reservations", "appointment", "appointments", "schedule", "scheduling"},
+    {"chat", "chatbot", "messaging", "livechat"},
+    {"budget", "inr", "rs", "usd", "eur", "lakh", "lac", "crore", "cost", "price", "pricing", "spend", "maximum", "max", "fee"},
+    {"deadline", "asap", "quickly", "quick", "soon", "urgent", "days", "day", "weeks", "week", "months", "month", "date", "launch", "complete", "within", "approval", "timeline"},
+    {"content", "copy", "text", "photos", "photo", "images", "image", "pictures", "descriptions", "description", "logo", "video", "provide", "supply", "write"},
+    {"hosting", "host", "domain", "server", "deploy", "deployment", "aws", "vercel", "netlify", "godaddy"},
+    {"design", "modern", "minimal", "minimalist", "clean", "simple", "professional", "white", "theme", "style", "ui", "ux"},
+    {"page", "pages", "screen", "screens", "template", "templates", "five", "one", "two", "three", "four", "six", "seven", "eight", "ten"},
+    {"analytics", "reporting", "reports", "metrics", "chart", "charts", "sales"},
+    {"notification", "notifications", "alert", "alerts", "sms", "whatsapp", "email"},
+]
+
+
+def _tokens(s: str) -> set[str]:
+    raw = re.findall(r"[a-z0-9]+", s.lower().replace("e-commerce", "ecommerce").replace("sign-in", "signin").replace("sign-up", "signup"))
+    out: set[str] = set()
+    for t in raw:
+        if t in _SEMANTIC_STOP or len(t) < 2:
+            continue
+        out.add(t)
+        if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
+            out.add(t[:-1])
+    return out
+
+
+def supports_claim(title: str, field: str, value: str, quote: str) -> bool:
+    """Check whether `quote` has genuine semantic overlap with the extracted claim."""
+    q_tokens = _tokens(quote)
+    if not q_tokens:
+        return False
+
+    claim_text = f"{title} {value}" if field != "feature" else title
+    c_tokens = _tokens(claim_text)
+    if not c_tokens:
+        # Fallback if title only had stop words (e.g. "Website" / "Platform"): check raw words >= 4 chars.
+        raw_claim = {w for w in re.findall(r"[a-z0-9]+", claim_text.lower()) if len(w) >= 4}
+        raw_quote = set(re.findall(r"[a-z0-9]+", quote.lower()))
+        return bool(raw_claim & raw_quote)
+
+    # Direct token or 5-char stem overlap.
+    if c_tokens & q_tokens:
+        return True
+    for ct in c_tokens:
+        if len(ct) >= 5 and any(qt.startswith(ct[:5]) or ct.startswith(qt[:5]) for qt in q_tokens if len(qt) >= 5):
+            return True
+
+    # Synonym-group overlap.
+    for group in _SYNONYM_GROUPS:
+        if (c_tokens & group) and (q_tokens & group):
+            return True
+    return False
