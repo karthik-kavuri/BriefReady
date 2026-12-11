@@ -4,7 +4,7 @@ The application is two services: a Next.js frontend and a FastAPI backend with a
 SQLite database. The frontend proxies `/api/*` to the backend server-side, so the
 browser only needs to reach the frontend origin.
 
-**Status:** the Vercel CLI is signed in. Railway is connected and the public repository is https://github.com/karthik-kavuri/BriefReady. Backend source publication and deployment verification are in progress. The local production build and review services were verified.
+**Status:** live at https://briefready-workspace.vercel.app with a Vercel frontend, Railway API, persistent database volume, and server-side Adaption GLM 5.2 configuration. The previous frontend URL remains available. Project brief PDFs download in the browser with lazy-loaded PDF tools.
 The container path below is ready but was not built here (Docker is not installed on
 this machine).
 

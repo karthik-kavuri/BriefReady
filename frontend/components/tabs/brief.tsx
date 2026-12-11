@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Trash2,
   Printer,
+  Download,
   Eye,
   ShieldCheck,
 } from "lucide-react";
@@ -72,6 +73,7 @@ export function BriefTab({
   const [editing, setEditing] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [downloading, setDownloading] = React.useState(false);
   const [approveOpen, setApproveOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [compare, setCompare] = React.useState<{
@@ -101,6 +103,18 @@ export function BriefTab({
   const brief = project.brief;
   const sections = brief?.sections ?? {};
   const edited = brief?.edited_fields ?? [];
+
+  const downloadPdf = async (documentSections = sections) => {
+    setDownloading(true);
+    try {
+      const { downloadBriefPdf } = await import("@/lib/brief-pdf");
+      await downloadBriefPdf(serialise(project, documentSections), String(documentSections.title || project.name));
+    } catch {
+      push({ title: "Could not download PDF", description: "Please try again.", tone: "error" });
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const save = async (key: string) => {
     setSaving(true);
@@ -241,6 +255,9 @@ export function BriefTab({
               >
                 <Eye className="h-3.5 w-3.5" />
                 Preview
+              </Button>
+              <Button size="sm" variant="secondary" loading={downloading} disabled={documentEditing} title={documentEditing ? "Save your document before downloading" : undefined} onClick={() => downloadPdf()}>
+                <Download className="h-3.5 w-3.5" /> Download PDF
               </Button>
               <Button size="sm" variant="ghost" onClick={copyAll}>
                 <Copy className="h-3.5 w-3.5" /> Copy brief
@@ -714,6 +731,9 @@ export function BriefTab({
                       >
                         <Eye className="h-3 w-3" />
                         Preview
+                      </Button>
+                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => downloadPdf(v.sections)}>
+                        <Download className="h-3 w-3" /> Download PDF
                       </Button>
                       <Button
                         size="sm"

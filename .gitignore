@@ -26,3 +26,5 @@ out/
 *.log
 playwright-report/
 test-results/
+
+.vercel/
