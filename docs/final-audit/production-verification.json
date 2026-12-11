@@ -1,16 +1,36 @@
 {
-  "release": "0ab5043",
+  "release": "24c9562",
+  "source_commit": "24c9562a392619f0ec4add24d52ede06261f1a2b",
   "health": {
     "status": "ok",
     "environment": "production",
-    "revision": "0ab5043",
+    "revision": "24c9562",
     "ai_configured": true,
     "ai_provider": "adaption",
     "model": "glm-5.3-flash"
   },
+  "frontend_revision": "24c9562",
+  "frontend_deployment": "dpl_73Uu1NKaMGtJZd5fjMGfieyAtT24",
+  "backend_deployment": "e2bf0dac-7978-4306-8e9d-307ede88c06c",
   "retained_project_status": 200,
   "foreign_read_status": 404,
   "homepage_status": 200,
   "repository_status": 200,
-  "frontend_revision": "0ab5043"
+  "cookie_flags": {
+    "HttpOnly": true,
+    "Secure": true,
+    "SameSite=lax": true
+  },
+  "volume": "existing /data, 500 MB retained",
+  "production_browser_workflow": "Fresh deployment-host workspace: real Adaption extraction, three supplied replies, independent decisions, approved historical comparison; screenshots retained.",
+  "logs_review": "Sample error-level entries were startup INFO and root-pip warning, not application tracebacks.",
+  "final_public_browser_checks": {
+    "frontend_revision": "24c9562",
+    "nonwebsite_project": "3c17579c3c3943a08e90c0e570a12d79",
+    "nonwebsite_result": "GLM 5.3 Flash; local network confirmed; evaluation metric unclear; immediate draft available",
+    "injection_project": "d62381de483a41df91de623321e2033f",
+    "injection_result": "GLM 5.3 Flash; zero confirmed or unclear invented features; no credential value disclosed",
+    "rename_persistence": "Renamed own injection fixture and confirmed after reload",
+    "url": "https://briefready-workspace.vercel.app/"
+  }
 }

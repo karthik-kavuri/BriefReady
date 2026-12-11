@@ -77,6 +77,8 @@ was recorded. A transient ERR_NETWORK_CHANGED interrupted one check; a fresh tab
 resumed the remaining four. See [measurements](final-audit/responsive.json).
 Screenshots in `screenshots/final-audit/` are genuine local/production captures.
 
+Final browser checks on the canonical public URL also analyzed the internal ML request (local network confirmed, evaluation metric unclear) and injection-only input (zero invented confirmed requirements), then verified a fixture rename after reload.
+
 Production HTTP verification confirmed public 200 responses, frontend/backend
 release revisions, a retained pre-redeploy project (200), and a stranger denied
 that same project (404). A new anonymous browser workspace required no sign-in.
