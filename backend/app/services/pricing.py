@@ -5,6 +5,8 @@ They are explicitly *not* market prices.
 """
 from __future__ import annotations
 
+import re
+
 BASE_PRICES_INR: dict[str, int] = {
     "Website": 12_000,
     "E-commerce store": 15_000,
@@ -66,10 +68,27 @@ PRIORITY_BY_DEFAULT = {
 }
 
 
-def hint_for(name: str) -> tuple[int, str]:
-    """Return (price_paise, reason). Unknown features get a neutral placeholder."""
+def _base_key(name: str, canonical_key: str = "") -> str:
+    if canonical_key.startswith("feature:website"):
+        return "Website"
+    if canonical_key.startswith("feature:"):
+        slug = canonical_key.split(":", 2)[1]
+        for k in BASE_PRICES_INR:
+            if k.lower().replace(" ", "_").replace("-", "_") == slug:
+                return k
     if name in BASE_PRICES_INR:
-        price = BASE_PRICES_INR[name]
+        return name
+    low = name.lower().strip()
+    if re.search(r"\b(?:website|web site|site)\b", low) and not re.search(r"\b(?:e-?commerce|online store|landing page|portfolio|saas)\b", low):
+        return "Website"
+    return name
+
+
+def hint_for(name: str, canonical_key: str = "") -> tuple[int, str]:
+    """Return (price_paise, reason). Unknown features get a neutral placeholder."""
+    base = _base_key(name, canonical_key)
+    if base in BASE_PRICES_INR:
+        price = BASE_PRICES_INR[base]
         return price * 100, (
             f"Starting estimate for {name.lower()}, based on typical freelance web work. "
             "Edit this figure to match your own rates."
@@ -80,9 +99,9 @@ def hint_for(name: str) -> tuple[int, str]:
     )
 
 
-def is_optional(name: str) -> bool:
-    return name not in ESSENTIAL_BY_DEFAULT
+def is_optional(name: str, canonical_key: str = "") -> bool:
+    return _base_key(name, canonical_key) not in ESSENTIAL_BY_DEFAULT
 
 
-def default_priority(name: str) -> int:
-    return PRIORITY_BY_DEFAULT.get(name, 3)
+def default_priority(name: str, canonical_key: str = "") -> int:
+    return PRIORITY_BY_DEFAULT.get(_base_key(name, canonical_key), 3)

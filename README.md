@@ -64,7 +64,7 @@ Next.js 15 (App Router, TypeScript, Tailwind)   :3000
 FastAPI + Pydantic + SQLAlchemy                 :8000
   │
   ├── deterministic rules engine (always available)
-  ├── Adaption AI structured output (glm-5.3-flash, optional Gemini support)
+  ├── Adaption AI structured output (gemma-4-26b-a4b-it, optional Gemini support)
   ├── evidence gate + semantic support gate
   └── SQLite (WAL, foreign keys ON, Alembic migrations)
 ```
@@ -94,7 +94,7 @@ backend/
     services/
       rules.py         deterministic extractor, lexicon, missing-decision library
       evidence.py      quote validation, clause-level conditionals, semantic support
-      ai.py            Adaption AI (glm-5.3-flash) & Gemini structured-output clients
+      ai.py            Adaption AI (gemma-4-26b-a4b-it) & Gemini structured-output clients
       extraction.py    hybrid merge with evidence + semantic gates
       questions.py     question generation and per-field dedupe
       pricing.py       feature hints, essential/optional defaults
@@ -216,7 +216,7 @@ Select a provider in `backend/.env`. Keep API keys server-side and out of Git.
 ```bash
 AI_PROVIDER=adaption
 ADAPTION_API_KEY=...
-ADAPTION_MODEL=glm-5.3-flash
+ADAPTION_MODEL=gemma-4-26b-a4b-it
 ADAPTION_TIMEOUT_SECONDS=25
 ADAPTION_MAX_OUTPUT_TOKENS=8192
 ```
@@ -239,6 +239,9 @@ retried, preventing duplicate credit usage after an uncertain response.
 present and AI is enabled. This configuration check does not prove a successful AI
 request; an analysis returning `diagnostic.ai_status: "ok"` does. Existing analyses
 retain the model that produced them until reanalysis.
+
+The current model was selected after a reproduced GLM timeout and live comparison.
+See [AI reliability correction](docs/AI_RELIABILITY_FIX.md) for the measured results.
 
 Without the selected provider's key, the deterministic engine produces the analysis.
 AI findings pass the same evidence and semantic validation for both providers. Provider
@@ -303,13 +306,13 @@ Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 - Production uses SQLite on a persistent Railway volume. Local development also uses SQLite. On an ephemeral host, the DB file (or a
   managed Postgres URL) must be on persistent storage. See
   [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`glm-5.3-flash`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
+- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`gemma-4-26b-a4b-it`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
 - Estimates are illustrative, editable starting points — not market quotes.
 - No independent human feedback study or complete human-annotated F1 benchmark was run. The test suite measures invariants (quote validity, semantic gating, clause-level conditionals, isolation, and 1,000 randomized Knapsack comparisons).
 
 ## AI use and contribution
 
-Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`glm-5.3-flash`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
+Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`gemma-4-26b-a4b-it`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
 
 
 ## Public links

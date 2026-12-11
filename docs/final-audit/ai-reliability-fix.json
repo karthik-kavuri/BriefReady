@@ -1,0 +1,589 @@
+{
+  "model": "gemma-4-26b-a4b-it",
+  "cases": [
+    {
+      "case": "minimal",
+      "source": "Build a modern website quickly.",
+      "seconds": 2.6,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 2,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 2
+      },
+      "exact_quotes_valid": true,
+      "findings": [
+        {
+          "title": "Website",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "website",
+          "origin": "rule"
+        },
+        {
+          "title": "Vague term: \u201cmodern\u201d",
+          "field": "design_direction",
+          "category": "unclear",
+          "quote": "modern",
+          "origin": "rule"
+        },
+        {
+          "title": "Vague term: \u201cquickly\u201d",
+          "field": "deadline",
+          "category": "unclear",
+          "quote": "quickly",
+          "origin": "rule"
+        },
+        {
+          "title": "Acceptance criteria",
+          "field": "acceptance_criteria",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Client budget",
+          "field": "budget",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Content ownership",
+          "field": "content_ownership",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Definition of done",
+          "field": "definition_of_done",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Hosting and domain",
+          "field": "hosting",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Page count",
+          "field": "page_count",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "case": "clothing",
+      "source": "Build a modern e-commerce website for my clothing business. Customers should browse products and place orders. Do not include online payments right now, but we might add Razorpay later. I will provide product photos but have not prepared descriptions. Maximum budget INR 40,000. I need it ASAP. An admin dashboard would be nice if the budget permits.",
+      "seconds": 5.12,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 10,
+        "ai_accepted": 1,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 9
+      },
+      "exact_quotes_valid": true,
+      "findings": [
+        {
+          "title": "Client budget",
+          "field": "budget",
+          "category": "confirmed",
+          "quote": "budget INR 40,000",
+          "origin": "rule"
+        },
+        {
+          "title": "E-commerce store",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "e-commerce",
+          "origin": "rule"
+        },
+        {
+          "title": "Order placement",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "place orders",
+          "origin": "rule"
+        },
+        {
+          "title": "Product catalogue",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "browse products",
+          "origin": "rule"
+        },
+        {
+          "title": "Website",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "website",
+          "origin": "rule"
+        },
+        {
+          "title": "Content ownership",
+          "field": "content_ownership",
+          "category": "confirmed",
+          "quote": "I will provide product photos but have not prepared descriptions.",
+          "origin": "rule"
+        },
+        {
+          "title": "Vague term: \u201cASAP\u201d",
+          "field": "deadline",
+          "category": "unclear",
+          "quote": "ASAP",
+          "origin": "rule"
+        },
+        {
+          "title": "Vague term: \u201cmodern\u201d",
+          "field": "design_direction",
+          "category": "unclear",
+          "quote": "modern",
+          "origin": "rule"
+        },
+        {
+          "title": "Payment provider",
+          "field": "payment_gateway",
+          "category": "unclear",
+          "quote": "Razorpay",
+          "origin": "rule"
+        },
+        {
+          "title": "Remaining content responsibilities",
+          "field": "content_ownership",
+          "category": "unclear",
+          "quote": "I will provide product photos but have not prepared descriptions.",
+          "origin": "rule"
+        },
+        {
+          "title": "Online payments",
+          "field": "feature",
+          "category": "unclear",
+          "quote": "we might add Razorpay later.",
+          "origin": "llm"
+        },
+        {
+          "title": "Admin dashboard",
+          "field": "feature",
+          "category": "unclear",
+          "quote": "admin dashboard",
+          "origin": "rule"
+        },
+        {
+          "title": "Online payments",
+          "field": "feature",
+          "category": "excluded",
+          "quote": "online payments",
+          "origin": "rule"
+        },
+        {
+          "title": "Acceptance criteria",
+          "field": "acceptance_criteria",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Definition of done",
+          "field": "definition_of_done",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Hosting and domain",
+          "field": "hosting",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Page count",
+          "field": "page_count",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "case": "unusual",
+      "source": "Build a desktop tool for a museum to catalogue pottery shards using barcode scanning and CSV export. It must work offline on Windows. No accounts or online payments. Budget INR 75,000. Deliver within six weeks.",
+      "seconds": 3.79,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 9,
+        "ai_accepted": 6,
+        "ai_rejected_quote": 2,
+        "ai_downgraded": 0,
+        "ai_duplicate": 1
+      },
+      "exact_quotes_valid": true,
+      "findings": [
+        {
+          "title": "Client budget",
+          "field": "budget",
+          "category": "confirmed",
+          "quote": "Budget INR 75,000",
+          "origin": "rule"
+        },
+        {
+          "title": "Product catalogue",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "catalogue",
+          "origin": "rule"
+        },
+        {
+          "title": "Barcode scanning",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "using barcode scanning",
+          "origin": "llm"
+        },
+        {
+          "title": "CSV export",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "and CSV export",
+          "origin": "llm"
+        },
+        {
+          "title": "Catalogue pottery shards",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "to catalogue pottery shards",
+          "origin": "llm"
+        },
+        {
+          "title": "Desktop tool for museum",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "Build a desktop tool for a museum",
+          "origin": "llm"
+        },
+        {
+          "title": "Offline Windows functionality",
+          "field": "other",
+          "category": "confirmed",
+          "quote": "It must work offline on Windows.",
+          "origin": "llm"
+        },
+        {
+          "title": "Online payments",
+          "field": "feature",
+          "category": "excluded",
+          "quote": "online payments",
+          "origin": "rule"
+        },
+        {
+          "title": "User accounts",
+          "field": "feature",
+          "category": "excluded",
+          "quote": "No accounts",
+          "origin": "llm"
+        },
+        {
+          "title": "Acceptance criteria",
+          "field": "acceptance_criteria",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Content ownership",
+          "field": "content_ownership",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Definition of done",
+          "field": "definition_of_done",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Delivery deadline",
+          "field": "deadline",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Hosting and domain",
+          "field": "hosting",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "case": "learning",
+      "source": "Build a learning platform with video lessons, quizzes and certificates. Budget INR 60,000. No Google login. We might add subscriptions later.",
+      "seconds": 3.97,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 6,
+        "ai_accepted": 3,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 3
+      },
+      "exact_quotes_valid": true,
+      "findings": [
+        {
+          "title": "Client budget",
+          "field": "budget",
+          "category": "confirmed",
+          "quote": "Budget INR 60,000",
+          "origin": "rule"
+        },
+        {
+          "title": "Certificates",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "certificates",
+          "origin": "llm"
+        },
+        {
+          "title": "Quizzes",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "quizzes",
+          "origin": "llm"
+        },
+        {
+          "title": "Video lessons",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "video lessons",
+          "origin": "llm"
+        },
+        {
+          "title": "Subscriptions",
+          "field": "feature",
+          "category": "unclear",
+          "quote": "subscriptions",
+          "origin": "rule"
+        },
+        {
+          "title": "Google login",
+          "field": "feature",
+          "category": "excluded",
+          "quote": "Google login",
+          "origin": "rule"
+        },
+        {
+          "title": "Acceptance criteria",
+          "field": "acceptance_criteria",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Content ownership",
+          "field": "content_ownership",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Definition of done",
+          "field": "definition_of_done",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Delivery deadline",
+          "field": "deadline",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Hosting and domain",
+          "field": "hosting",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "case": "conflict",
+      "source": "Build a website with a contact form. The budget is INR 40,000, but our finance team says the budget is INR 25,000. Do not include an admin dashboard. We might add live chat later.",
+      "seconds": 3.39,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 4,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 4
+      },
+      "exact_quotes_valid": true,
+      "findings": [
+        {
+          "title": "Contact form",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "contact form",
+          "origin": "rule"
+        },
+        {
+          "title": "Website",
+          "field": "feature",
+          "category": "confirmed",
+          "quote": "website",
+          "origin": "rule"
+        },
+        {
+          "title": "Conflicting budgets",
+          "field": "budget",
+          "category": "unclear",
+          "quote": "budget is INR 40,000, but our finance team says the budget is INR 25,000",
+          "origin": "rule"
+        },
+        {
+          "title": "Live chat",
+          "field": "feature",
+          "category": "unclear",
+          "quote": "live chat",
+          "origin": "rule"
+        },
+        {
+          "title": "Admin dashboard",
+          "field": "feature",
+          "category": "excluded",
+          "quote": "admin dashboard",
+          "origin": "rule"
+        },
+        {
+          "title": "Acceptance criteria",
+          "field": "acceptance_criteria",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Content ownership",
+          "field": "content_ownership",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Definition of done",
+          "field": "definition_of_done",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Delivery deadline",
+          "field": "deadline",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Hosting and domain",
+          "field": "hosting",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        },
+        {
+          "title": "Page count",
+          "field": "page_count",
+          "category": "missing",
+          "quote": "",
+          "origin": "rule"
+        }
+      ]
+    }
+  ],
+  "production_cases": [
+    {
+      "case": "minimal",
+      "http_status": 201,
+      "seconds": 2.18,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 2,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 2
+      },
+      "project_id": "d2d77914d1d346bb810688a0928faff7"
+    },
+    {
+      "case": "clothing",
+      "http_status": 201,
+      "seconds": 3.58,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 10,
+        "ai_accepted": 1,
+        "ai_rejected_quote": 1,
+        "ai_downgraded": 0,
+        "ai_duplicate": 8
+      },
+      "project_id": "6760df2e2c4f4dc4a7fda042f79f8991"
+    },
+    {
+      "case": "learning",
+      "http_status": 201,
+      "seconds": 2.32,
+      "diagnostic": {
+        "engine": "hybrid",
+        "model": "gemma-4-26b-a4b-it",
+        "ai_status": "ok",
+        "ai_detail": "",
+        "ai_returned": 6,
+        "ai_accepted": 3,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 3
+      },
+      "project_id": "c32aea36f2644cb2a65f38d6eb6f1370"
+    }
+  ],
+  "production_deployment": "bfd07884-2f7c-4171-ae20-11f9fc9859ec",
+  "backend_regressions": "164 passed"
+}

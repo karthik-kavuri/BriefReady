@@ -29,6 +29,13 @@ def _norm(s: str) -> str:
 SINGLE_FACTS = {"budget", "deadline", "page_count", "payment_gateway", "hosting", "content_ownership"}
 
 
+def _is_website_title(title: str) -> bool:
+    low = title.lower()
+    return bool(re.search(r"\b(?:website|web site|site)\b", low)) and not bool(
+        re.search(r"\b(?:e-?commerce|online store|landing page|portfolio|saas)\b", low)
+    )
+
+
 def _feature_key(title: str) -> str:
     if _norm(title) in {"product browsing", "browse products", "product catalog browsing", "product catalogue browsing"}:
         return "product catalogue"
@@ -45,6 +52,15 @@ def _feature_key(title: str) -> str:
     words = [w[:-1] if w.endswith("s") and not w.endswith("ss") else w
              for w in _norm(title).split() if w not in {"feature", "functionality", "required", "no"}]
     return " ".join(words)
+
+
+def canonical_key_for(field: str, title: str) -> str:
+    if field != "feature":
+        return f"field:{field}"
+    if _is_website_title(title):
+        return "feature:website"
+    key = _feature_key(title)
+    return f"feature:{re.sub(r'[^a-z0-9]+', '_', key).strip('_')}"
 
 
 def _duplicate(existing: Finding, title: str, field: str, category: str,
@@ -165,6 +181,38 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
                 if _norm(name) == canonical:
                     title = name
                     break
+
+        ckey = canonical_key_for(field, title)
+        if ckey == "feature:website":
+            merged_site = False
+            for existing in rule_extraction.findings:
+                if existing.category == "missing" or not existing.canonical_key.startswith("feature:website"):
+                    continue
+                overlap = min(existing.end, check.end) > max(existing.start, check.start)
+                same_site_mention = overlap or (
+                    existing.title.lower() == "website" or title.lower() == "website"
+                )
+                if same_site_mention and existing.category == category:
+                    if existing.title.lower() == "website" and title.lower() != "website":
+                        existing.title = title[:80]
+                        existing.quote = quote
+                        existing.start = check.start
+                        existing.end = check.end
+                    stats["ai_duplicate"] += 1
+                    merged_site = True
+                    break
+            if merged_site:
+                continue
+            if any(f.canonical_key.startswith("feature:website") for f in rule_extraction.findings):
+                slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+                ckey = f"feature:website:{slug}"
+
+        if field in {"budget", "page_count", "deadline"} and any(
+            f.field == field and f.category != "missing" for f in rule_extraction.findings
+        ):
+            stats["ai_duplicate"] += 1
+            continue
+
         if any(_duplicate(f, title, field, category, check.start, check.end, quote)
                for f in rule_extraction.findings):
             stats["ai_duplicate"] += 1
@@ -183,6 +231,7 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             explanation=str(item.get("explanation", "") or "Identified by the language model and verified against the request.")[:400],
             confidence=0.72,
             origin="llm",
+            canonical_key=ckey,
         )
         rule_extraction.findings.append(finding)
         stats["ai_accepted"] += 1
@@ -201,7 +250,7 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
     return rule_extraction, stats
 
 
-def analyze(source: str, use_ai: bool = True) -> tuple[Extraction, dict]:
+def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extraction, dict]:
     """Run the full extraction pipeline. Returns (extraction, diagnostics)."""
     diag = {"engine": "rules", "model": "rules-engine", "ai_status": "disabled", "ai_detail": "", **{
         "ai_returned": 0, "ai_accepted": 0, "ai_rejected_quote": 0,
@@ -219,7 +268,7 @@ def analyze(source: str, use_ai: bool = True) -> tuple[Extraction, dict]:
         return extraction, diag
 
     try:
-        items = ai.extract_requirements(source)
+        items = ai.extract_requirements(source, context=context) if context else ai.extract_requirements(source)
         extraction, stats = merge(source, extraction, items)
         diag.update(stats)
         diag["engine"] = "hybrid"
