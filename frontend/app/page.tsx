@@ -104,6 +104,7 @@ export default function DashboardPage() {
       <div className="bento">
         <div className="bento-panel">
           <PasteBox
+            exampleText="Build a modern e-commerce website for my clothing business. Customers should browse products and place orders. Do not include online payments right now. I will provide product photos, but descriptions are not ready. My maximum budget is INR 40,000. I need it ASAP. Add an admin dashboard if the budget permits."
             onSubmit={analyse}
             loading={loading}
             error={error}

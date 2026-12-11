@@ -1,0 +1,28 @@
+{
+  "health": {
+    "status": "ok",
+    "environment": "production",
+    "ai_configured": true,
+    "ai_provider": "adaption",
+    "model": "glm-5.2"
+  },
+  "status": 201,
+  "seconds": 75.804,
+  "project_id": "8bb159e51ec644f080e36aa86f235fa4",
+  "diagnostic": {
+    "engine": "rules",
+    "model": "rules-engine",
+    "ai_status": "failed",
+    "ai_detail": "Adaption unreachable (ReadTimeout)",
+    "ai_returned": 0,
+    "ai_accepted": 0,
+    "ai_rejected_quote": 0,
+    "ai_downgraded": 0,
+    "ai_duplicate": 0
+  },
+  "confirmed": [
+    "Client budget",
+    "Contact form",
+    "Website"
+  ]
+}

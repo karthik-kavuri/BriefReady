@@ -169,7 +169,7 @@ def optimize(
     if dependencies:
         changed = True
         guard = 0
-        while changed and guard < 20:
+        while changed and guard < MAX_FEATURES + 1:
             changed = False
             guard += 1
             for name in list(selected):
@@ -188,6 +188,15 @@ def optimize(
                         adjustments.append(f"Deferred {name} because its dependency {dep} does not fit the budget.")
                         changed = True
                         break
+        # A long chain or cycle must never leave a selected item with an
+        # unsatisfied prerequisite when the adjustment pass stops.
+        while True:
+            invalid = [name for name in selected if any(dep not in selected for dep in dependencies.get(name, []))]
+            if not invalid:
+                break
+            for name in invalid:
+                selected.remove(name)
+                adjustments.append(f"Deferred {name} because a prerequisite remains unavailable.")
         v = sum(next(i.value for i in optional if i.name == s) for s in selected)
         notes.append("Dependencies were checked after optimisation, not inside the knapsack DP.")
 

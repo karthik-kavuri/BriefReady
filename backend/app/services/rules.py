@@ -24,7 +24,9 @@ FEATURES: list[tuple[str, str, str]] = [
     ("Live order tracking", r"\b(live (?:order )?tracking|order tracking|real[- ]time tracking|tracking system|shipment tracking)\b", "feature"),
     ("Mobile support", r"\b(mobile (?:support|friendly|responsive|app|version)|responsive (?:design|layout|site)|android|ios|android and ios|mobile[- ]first)\b", "feature"),
     ("E-commerce store", r"\b(e-?commerce|online store|webshop|online shop|online selling|sell (?:products?|online))\b", "feature"),
-    ("Product catalogue", r"\b(catalogue|catalog|product (?:listing|list|page)s?|product display)\b", "feature"),
+    ("Product catalogue", r"\b(catalogue|catalog|product (?:listing|list|page)s?|product display|browse products)\b", "feature"),
+    ("Order placement", r"\b(place orders?|order placement|online ordering)\b", "feature"),
+    ("Order confirmation page", r"\border confirmation page\b", "feature"),
     ("Checkout flow", r"\b(checkout|shopping cart|cart|basket)\b", "feature"),
     ("Search", r"\b(search (?:bar|function|feature|box)|site search|searchable)\b", "feature"),
     ("Blog", r"\bblog\b", "feature"),
@@ -139,7 +141,7 @@ RESPONSIBILITY_RE = re.compile(
     r"|write|create|prepare|draft|design|edit)\b",
     re.I,
 )
-CONTENT_WORDS = re.compile(r"\b(content|copy|text|photos?|images?|pictures?|product data|catalogue data|logo|video)\b", re.I)
+CONTENT_WORDS = re.compile(r"\b(content|copy|text|photos?|images?|pictures?|descriptions?|product data|catalogue data|logo|video)\b", re.I)
 HOSTING_WORDS = re.compile(r"\b(hosting|host|domain|server|deploy\w*|vercel|netlify|aws|digitalocean)\b", re.I)
 ACCEPTANCE_WORDS = re.compile(r"\b(acceptance criteria|definition of done|sign[- ]?off|approved when|done when)\b", re.I)
 
@@ -272,6 +274,8 @@ def extract(text: str) -> Extraction:
         del seen["User accounts"]
 
     for name in seen:
+        if seen[name].category != "confirmed":
+            continue
         if name in {"E-commerce store"}:
             ex.has_ecommerce = True
         if name in {"Online payments"}:
@@ -282,6 +286,23 @@ def extract(text: str) -> Extraction:
             ex.has_mobile = True
         if name in {"Website", "E-commerce store", "Landing page", "Portfolio", "SaaS platform"}:
             ex.has_website = True
+
+    # Preserve an explicit objective for domains outside the feature lexicon.
+    # The complete source sentence is kept rather than inventing a domain model.
+    if not any(f.field == "feature" for f in seen.values()):
+        for sentence, base in _sentences(text):
+            action = re.search(r"\b(?:build|create|develop|implement|design)\s+(.+)", sentence, re.I)
+            if action:
+                span = action.group(0).strip()
+                start = base + action.start()
+                modifier = classify_modifier(text, start, start + len(span))
+                seen["objective"] = Finding(
+                    field="feature", title="Project objective",
+                    value="Requested", category="excluded" if modifier == "negated" else "unclear" if modifier != "plain" else "confirmed",
+                    quote=span, start=start, end=start + len(span),
+                    explanation="Explicit project objective; details still need confirmation.", confidence=0.75,
+                )
+                break
 
     # ---- vague wording ------------------------------------------------
     for label, pattern, group in VAGUE:
@@ -340,8 +361,11 @@ def extract(text: str) -> Extraction:
                          if approx else "Budget stated explicitly in the request."),
             confidence=0.9 if not approx else 0.6,
         )
-        if approx:
+        modifier = classify_modifier(text, start, end)
+        if approx or modifier != "plain":
             ex.budget_paise = None
+            seen["budget"].category = "excluded" if modifier == "negated" else "unclear"
+            seen["budget"].explanation = "The stated amount is tentative or excluded; confirm the approved budget."
     else:
         seen["budget"] = _missing("budget", "Client budget", "No amount is stated anywhere in the request.")
 
@@ -364,6 +388,10 @@ def extract(text: str) -> Extraction:
             quote=deadline_quote, start=start, end=start + len(deadline_quote),
             explanation="Deadline stated in the request.", confidence=0.85,
         )
+        modifier = classify_modifier(text, start, start + len(deadline_quote))
+        if modifier != "plain":
+            seen["deadline"].category = "excluded" if modifier == "negated" else "unclear"
+            ex.deadline_text = ""
         # A date and a vague word can coexist; the date is the evidence.
         seen.pop("vague:quickly", None)
 
@@ -377,6 +405,21 @@ def extract(text: str) -> Extraction:
             quote=pm.group(0), start=pm.start(), end=pm.end(),
             explanation="Page count stated in the request.", confidence=0.8,
         )
+
+    if not pm:
+        listed = re.search(r"(?:should|must|will) include\s+([^.!?]+)", text, re.I)
+        if listed and re.search(r"\b(?:pages?|homepage|catalogue|catalog)\b", listed.group(), re.I):
+            quote = listed.group(1).strip()
+            start = listed.start(1) + len(listed.group(1)) - len(listed.group(1).lstrip())
+            seen["page_count"] = Finding(field="page_count", title="Required pages",
+                value=quote, category="confirmed", quote=quote, start=start, end=start+len(quote),
+                explanation="The client supplied an explicit page list.", confidence=0.85)
+
+    if pm:
+        modifier = classify_modifier(text, pm.start(), pm.end())
+        if modifier != "plain":
+            seen["page_count"].category = "excluded" if modifier == "negated" else "unclear"
+            ex.page_count = None
 
     # ---- payment provider ---------------------------------------------
     for name, pattern in PAYMENT_PROVIDERS:
@@ -414,6 +457,11 @@ def extract(text: str) -> Extraction:
                 quote=quote, start=start, end=start + len(quote),
                 explanation="The request states who supplies the content.", confidence=0.8,
             )
+        if cm and re.search(r"\b(?:not (?:yet )?(?:prepared|ready|decided)|undecided|unprepared)\b", sentence, re.I):
+            seen["content_ownership"].value = quote
+            seen["content_gap"] = Finding(field="content_ownership", title="Remaining content responsibilities",
+                value="To be confirmed", category="unclear", quote=quote, start=start, end=start+len(quote),
+                explanation="Some assets are promised, but the remaining content is unresolved.", confidence=0.85)
         hm = HOSTING_WORDS.search(sentence)
         if hm and not hosting_owner:
             hosting_owner = quote
@@ -424,12 +472,24 @@ def extract(text: str) -> Extraction:
                 explanation="The request states who handles hosting.", confidence=0.75,
             )
 
+    # A deployment constraint can specify the environment without assigning an owner.
+    if "hosting" not in seen:
+        match = re.search(r"[^.!?\n]*(?:local network|on[- ]premises|on[- ]prem|private network)[^.!?\n]*[.!?]?", text, re.I)
+        if match:
+            quote = match.group().strip()
+            start = match.start() + len(match.group()) - len(match.group().lstrip())
+            seen["hosting"] = Finding(field="hosting", title="Deployment environment",
+                value=quote, category="confirmed", quote=quote, start=start, end=start+len(quote),
+                explanation="The client specified a deployment environment.", confidence=0.85)
+
     am = ACCEPTANCE_WORDS.search(text)
     if am:
         start = text.rfind(".", 0, am.start()) + 1
         end = text.find(".", am.end())
         end = len(text) if end == -1 else end + 1
-        quote = text[start:end].strip()
+        raw_quote = text[start:end]
+        quote = raw_quote.strip()
+        start += len(raw_quote) - len(raw_quote.lstrip())
         seen["acceptance_criteria"] = Finding(
             field="acceptance_criteria", title="Acceptance criteria",
             value=quote, category="confirmed",
@@ -566,12 +626,8 @@ def _vague_explanation(label: str, group: str) -> str:
 
 
 def _fmt_inr(paise: int) -> str:
-    rupees = paise / 100
-    if rupees >= 10_000_000:
-        return f"INR {rupees/10_000_000:.2f} Cr"
-    if rupees >= 100_000:
-        return f"INR {rupees/100_000:.2f} L"
-    return f"INR {int(round(rupees)):,}"
+    rupees, cents = divmod(paise, 100)
+    return f"INR {rupees:,}" + (f".{cents:02d}" if cents else "")
 
 
 def validate_finding(finding: Finding, source: str) -> bool:

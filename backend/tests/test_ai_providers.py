@@ -81,3 +81,16 @@ def test_gemini_routing_preserved(monkeypatch):
     monkeypatch.setattr(settings, 'ai_enabled', True)
     monkeypatch.setattr(ai, '_extract_gemini', lambda text: [{'quote': text}])
     assert ai.extract_requirements('hello') == [{'quote': 'hello'}]
+
+
+def test_timeout_falls_back_once_without_leaking_credentials(adaption, monkeypatch):
+    original_client=httpx.Client
+    requests=[]
+    def timeout(request):
+        requests.append(request)
+        raise httpx.ReadTimeout('test-secret upstream private details')
+    monkeypatch.setattr(ai.httpx,'Client',lambda **kw: original_client(transport=httpx.MockTransport(timeout),**kw))
+    _,diag=analyze('Build a website with a contact form.')
+    assert diag['engine']=='rules' and diag['ai_status']=='failed'
+    assert 'ReadTimeout' in diag['ai_detail'] and 'test-secret' not in diag['ai_detail']
+    assert len(requests)==1

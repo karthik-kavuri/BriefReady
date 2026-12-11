@@ -511,9 +511,9 @@ export function RequestTab({
 }
 
 function summaryFor(p: Project): string {
-  const c = p.requirements.filter((r) => r.category === "confirmed").length;
-  const u = p.requirements.filter((r) => r.category === "unclear").length;
-  const m = p.requirements.filter((r) => r.category === "missing").length;
+  const c = p.requirements.filter((r) => r.status === "active" && r.category === "confirmed").length;
+  const u = p.requirements.filter((r) => r.status === "active" && r.category === "unclear").length;
+  const m = p.requirements.filter((r) => r.status === "active" && r.category === "missing").length;
   return `${c} confirmed · ${u} unclear · ${m} missing · ${p.questions.length} questions ready`;
 }
 

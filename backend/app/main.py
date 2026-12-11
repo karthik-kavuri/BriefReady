@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +17,15 @@ from app.session import get_session  # noqa: F401 - imported so the cookie depen
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("briefready")
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    run_migrations()
+    log.info("BriefReady API ready (env=%s)", settings.environment)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="BriefReady API",
     version="2.0.0",
     description="Turns a vague client request into an evidence-backed project brief.",
@@ -34,12 +43,6 @@ app.add_middleware(
 )
 
 
-@app.on_event("startup")
-def on_startup() -> None:
-    run_migrations()
-    log.info("BriefReady API ready (env=%s)", settings.environment)
-
-
 @app.exception_handler(ValueError)
 async def value_error_handler(_: Request, exc: ValueError):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
@@ -50,6 +53,7 @@ def health():
     return {
         "status": "ok",
         "environment": settings.environment,
+        "revision": settings.app_revision,
         "ai_configured": ai.is_configured(),
         "ai_provider": settings.ai_provider,
         "model": ai.model_name() if ai.is_configured() else "rules-only",

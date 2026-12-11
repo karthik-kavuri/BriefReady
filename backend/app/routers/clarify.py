@@ -62,6 +62,8 @@ def update_question(
             # A materially edited question invalidates the answer it carried.
             if row.status == "answered" and _materially_different(row.text, new_text):
                 row.status = "open"
+                row.answer = ""
+                row.answer_response_id = None
                 row.answer_quote = ""
                 row.answered_at = None
                 revalidated = True
@@ -101,12 +103,10 @@ def delete_question(
 
 
 def _materially_different(a: str, b: str) -> bool:
-    """Cheap similarity check: shares fewer than half of its words."""
-    wa, wb = set(a.lower().split()), set(b.lower().split())
-    if not wa or not wb:
-        return True
-    overlap = len(wa & wb) / max(len(wa), len(wb))
-    return overlap < 0.5
+    """Only formatting-only edits can retain an existing answer safely."""
+    import re
+    normalise = lambda text: re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    return normalise(a) != normalise(b)
 
 
 # --------------------------------------------------------------------------

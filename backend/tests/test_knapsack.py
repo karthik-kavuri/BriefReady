@@ -89,3 +89,10 @@ def test_zero_budget_selects_zero_cost_optional_features():
     assert r.deferred == ["Paid chat"]
     assert r.optimized_total == 0
     assert r.remaining == 0
+
+
+def test_long_dependency_chain_never_leaves_unmet_prerequisites():
+    items=[Item(f'F{i:02}',0,1) for i in range(40)]
+    deps={f'F{i:02}':[f'F{i+1:02}'] for i in range(40)}
+    result=optimize(0,100,items,dependencies=deps)
+    assert result.selected==[]

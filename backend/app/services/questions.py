@@ -59,6 +59,16 @@ def generate(extraction: Extraction) -> list[dict]:
         elif f.title.startswith("Conflicting"):
             text = ("The request contains conflicting " + ("budget amounts" if f.field == "budget" else "delivery dates") + ". Which one should we use?")
             priority = 5
+        elif not f.title.startswith("Vague term:"):
+            if f.field == "feature":
+                text = f'Is “{f.title}” included in this scope, deferred until later, or excluded?'
+            elif f.field == "content_ownership":
+                text = "Who will prepare the remaining content, and when will it be ready?"
+            elif f.field == "payment_gateway":
+                text = "Is the named payment provider needed in this scope or only a future possibility?"
+            else:
+                text = TEMPLATES.get(f.field, f"What should we confirm about {f.title.lower()}?")
+            priority = MISSING_LIBRARY.get(f.field, ("", 3, ""))[1]
         else:
             label = ""
             m = re.search(r"\u201c([^\u201d]+)\u201d", f.title)
@@ -97,11 +107,12 @@ def generate(extraction: Extraction) -> list[dict]:
     # priority the wording that quotes the client wins.
     best: dict[str, dict] = {}
     for q in out:
-        current = best.get(q["field"])
+        decision_key = q["field"] + (":" + q["requirement_title"] if q["field"] == "feature" else "")
+        current = best.get(decision_key)
         if current is None or (q["priority"], q["_contextual"]) > (
             current["priority"], current["_contextual"]
         ):
-            best[q["field"]] = q
+            best[decision_key] = q
     out = list(best.values())
     for q in out:
         q.pop("_contextual", None)

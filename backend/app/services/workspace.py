@@ -21,6 +21,7 @@ from app.services import pricing as pricing_service
 from app.services import questions as question_service
 from app.services.rules import _fmt_inr
 from app.services.input_guard import mask_directives
+from app.services.evidence import classify_modifier
 
 DESIGN_WORDS = re.compile(
     r"\b(white|black|dark|light|blue|green|red|orange|purple|grey|gray|colour|color|brand|logo"
@@ -76,7 +77,8 @@ def _find_pricing(db: Session, project_id: str, name: str) -> PricingFeature | N
 
 def _sentence_with(text: str, pattern: re.Pattern) -> tuple[str, int] | None:
     for m in re.finditer(r"[^.!?\n]+[.!?]?", text):
-        if pattern.search(m.group(0)):
+        match = pattern.search(m.group(0))
+        if match and classify_modifier(text, m.start() + match.start(), m.start() + match.end()) == "plain":
             return m.group(0).strip(), m.start()
     return None
 
@@ -98,9 +100,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         text=text,
         origin=origin,
     )
-    db.add(snapshot)
-    db.flush()
-
+    # Do not hold SQLite's writer lock during the external model request.
     try:
         ex, diag = extraction_service.analyze(text, use_ai=use_ai)
     except Exception:
@@ -108,6 +108,9 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         project.analysis_error = "Analysis failed before producing a result."
         db.commit()
         raise
+
+    db.add(snapshot)
+    db.flush()
 
     # Preserve client answers: questions already answered survive a re-analysis.
     answered = db.scalars(
@@ -235,11 +238,11 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         return ex.deadline_text, ex.deadline_quote
     if field == "payment_gateway" and ex.payment_provider:
         return ex.payment_provider, ex.payment_quote
-    if field == "page_count" and ex.page_count:
-        return f"{ex.page_count} pages", f"{ex.page_count} pages"
 
     for finding in ex.findings:
         if finding.category != "confirmed" or not finding.quote:
+            continue
+        if field == "feature" and _norm(finding.title) not in _norm(question_row.text):
             continue
         if _norm(finding.field) == _norm(field):
             return (finding.value or finding.title), finding.quote
@@ -333,11 +336,10 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         seq=_next_seq(db, ClientResponse, project.id),
         text=text,
     )
-    db.add(response)
-    db.flush()
-
     text = mask_directives(text)
     ex, diag = extraction_service.analyze(text, use_ai=use_ai)
+    db.add(response)
+    db.flush()
     project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
     project.last_model = diag.get("model") or "rules-engine"
 
@@ -383,7 +385,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         existing = db.scalars(select(Requirement).where(
             Requirement.project_id == project.id,
             Requirement.field == field,
-            Requirement.category == "confirmed",
+            Requirement.category == "confirmed", Requirement.status == "active",
         )).first()
         if existing and _norm(existing.value) != _norm(new_value):
             conflicted_fields.add(field)
@@ -432,7 +434,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     current = db.scalars(select(Requirement).where(
         Requirement.project_id == project.id,
         Requirement.field == "feature",
-        Requirement.category == "confirmed",
+        Requirement.category == "confirmed", Requirement.status == "active",
     )).all()
     current_names = {_norm(r.title): r for r in current}
     pending = {_norm(c.feature_name) for c in db.scalars(select(ScopeChange).where(
@@ -460,7 +462,19 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             db.add(change)
             changes.append({"feature": finding.title, "type": "add"})
             pending.add(key)
-        if finding.category == "excluded" and key in current_names:
+        # Moving an already agreed capability to a future phase is a proposed
+        # scope modification; the current scope stays intact until approved.
+        if finding.category == "unclear" and key in current_names and key not in pending and re.search(
+                r"\b(?:keep|defer|postpone|move)\b[^.!?]*\b(?:later|future|phase)\b", text, re.I):
+            change = ScopeChange(project_id=project.id, response_id=response.id,
+                feature_name=finding.title, change_type="modify",
+                previous_scope="Included in the agreed scope", proposed_scope="Defer to a future phase",
+                description="The client proposed deferring an agreed capability.", quote=finding.quote,
+                price_impact_paise=-_impact(db, project, finding.title)[0])
+            db.add(change)
+            changes.append({"feature": finding.title, "type": "modify"})
+            pending.add(key)
+        if finding.category == "excluded" and key in current_names and key not in pending:
             req = current_names[key]
             change = ScopeChange(
                 project_id=project.id, response_id=response.id,
@@ -482,7 +496,16 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     known_fields = {q.field for q in existing_questions}
     uncertain_fields = {f.field for f in ex.findings if f.category == "unclear"}
     code_no = db.scalar(select(func.count(Question.id)).where(Question.project_id == project.id)) or 0
+    answered_fields_now = {q.field for q in open_questions if q.status == "answered"}
+    active_confirmed_fields = {r.field for r in db.scalars(select(Requirement).where(
+        Requirement.project_id == project.id, Requirement.status == "active", Requirement.category == "confirmed")).all()}
     for spec in question_service.generate(ex):
+        if spec["field"] in answered_fields_now:
+            continue
+        if spec["field"] in active_confirmed_fields and spec["field"] not in uncertain_fields:
+            continue
+        if spec["field"] != "feature" and any(q.field == spec["field"] and q.status == "open" for q in existing_questions):
+            continue
         if _norm(spec["text"]) in known:
             continue
         if spec["field"] in known_fields and spec["field"] not in uncertain_fields:
@@ -587,6 +610,13 @@ def resolve_conflict(db: Session, conflict: Conflict, choice: str) -> Conflict:
     else:
         raise ValueError("Unknown resolution.")
 
+    # The visible checklist must agree with the user's conflict decision.
+    for q in db.scalars(select(Question).where(Question.project_id == project.id, Question.field == conflict.field)).all():
+        q.status = "answered"
+        q.answer = conflict.resolved_value
+        q.answer_quote = conflict.new_quote if choice in {"accept_new", "new"} else conflict.previous_quote
+        q.answer_response_id = conflict.response_id if choice in {"accept_new", "new"} else None
+        q.answered_at = _now()
     conflict.resolved_at = _now()
     db.commit()
     refresh_brief(db, project)
@@ -598,7 +628,9 @@ def _apply_fact(db: Session, project: Project, field: str, value: str, quote: st
     if field == "budget":
         digits = re.sub(r"[^\d]", "", value)
         if digits:
-            project.client_budget_paise = int(digits) * 100
+            from decimal import Decimal
+            amount = re.search(r"[0-9][0-9,]*(?:\.[0-9]+)?", value)
+            project.client_budget_paise = int(Decimal(amount.group().replace(",", "")) * 100)
             project.budget_source = "client"
     _apply_answer(db, project, field, value, quote or "", response_id or "")
 
@@ -643,14 +675,23 @@ def _apply_change(db: Session, project: Project, change: ScopeChange):
     req = db.scalars(select(Requirement).where(
         Requirement.project_id == project.id, Requirement.field == "feature",
     )).all()
-    match = next((r for r in req if _norm(r.title) == key), None)
+    match = next((r for r in req if _norm(r.title) == key and r.status == "active"), None)
 
     if change.change_type == "add":
-        if not match:
+        # An earlier tentative/excluded finding does not count as an accepted
+        # feature. Keep its evidence, supersede it and add a source-linked fact.
+        active_matches = [r for r in req if _norm(r.title) == key and r.status == "active"]
+        if not any(r.category == "confirmed" for r in active_matches):
+            for previous in active_matches:
+                previous.status = "superseded"
+            response = db.get(ClientResponse, change.response_id)
+            start = response.text.find(change.quote) if response and change.quote else -1
             db.add(Requirement(
                 project_id=project.id, field="feature", title=change.feature_name,
                 value="Accepted into scope", category="confirmed",
-                quote=change.quote, explanation="Scope change approved by the user.",
+                quote=change.quote, quote_start=start,
+                quote_end=start + len(change.quote) if start >= 0 else -1,
+                explanation="Scope change approved by the user.",
                 origin="manual", response_id=change.response_id,
             ))
         existing = next((d for d in db.scalars(select(Deliverable).where(
@@ -681,7 +722,24 @@ def _apply_change(db: Session, project: Project, change: ScopeChange):
                 q.dismissed = True
 
     elif change.change_type == "modify" and match:
-        match.value = change.proposed_scope
+        if change.proposed_scope == "Defer to a future phase":
+            match.status = "superseded"
+            response = db.get(ClientResponse, change.response_id)
+            start = response.text.find(change.quote) if response and change.quote else -1
+            db.add(Requirement(project_id=project.id, field="feature", title=change.feature_name,
+                category="unclear", value=change.proposed_scope, quote=change.quote,
+                quote_start=start, quote_end=start+len(change.quote) if start >= 0 else -1,
+                response_id=change.response_id, origin="manual",
+                explanation="Deferral approved by the user; not in the current agreed deliverables."))
+            price_row = _find_pricing(db, project.id, change.feature_name)
+            if price_row:
+                price_row.essential = False
+                price_row.included = False
+            for d in db.scalars(select(Deliverable).where(Deliverable.project_id == project.id)).all():
+                if _norm(d.text) == key:
+                    d.origin = "proposed"
+        else:
+            match.value = change.proposed_scope
 
 
 def _ensure_pricing_row(db: Session, project: Project, name: str) -> PricingFeature:

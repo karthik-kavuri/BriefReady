@@ -167,7 +167,7 @@ def classify_modifier(text: str, start: int, end: int) -> str:
                 after, re.I):
         return "negated"
 
-    if CONDITIONAL.search(clause) or CONDITION_IF.search(clause):
+    if CONDITIONAL.search(clause) or CONDITION_IF.search(clause) or re.search(r"\b(?:not (?:yet )?(?:decided|ready|prepared|sure)|undecided|unprepared)\b", clause, re.I):
         return "conditional"
     if UNCERTAIN.search(clause):
         return "uncertain"
@@ -182,36 +182,38 @@ _SEMANTIC_STOP = {
     "support", "system", "platform", "solution", "service", "tool", "area", "flow", "vague", "term",
 }
 
+# Small equivalence sets: related capabilities are not interchangeable.
 _SYNONYM_GROUPS: list[set[str]] = [
-    {"ecommerce", "store", "shop", "webshop", "sell", "selling", "products", "product", "orders", "order", "catalogue", "catalog", "cart", "checkout"},
-    {"payment", "payments", "pay", "paying", "gateway", "razorpay", "stripe", "paypal", "paytm", "phonepe", "cashfree", "upi", "billing"},
-    {"admin", "administrator", "dashboard", "panel", "portal", "backoffice", "cms", "manage", "management"},
-    {"login", "signin", "signup", "auth", "authentication", "oauth", "account", "accounts", "google", "register", "registration"},
-    {"mobile", "responsive", "phone", "smartphone", "android", "ios", "app"},
-    {"tracking", "track", "shipment", "delivery", "status", "live"},
-    {"search", "searchable", "filter", "filters", "find", "lookup"},
-    {"booking", "book", "reservation", "reservations", "appointment", "appointments", "schedule", "scheduling"},
-    {"chat", "chatbot", "messaging", "livechat"},
-    {"budget", "inr", "rs", "usd", "eur", "lakh", "lac", "crore", "cost", "price", "pricing", "spend", "maximum", "max", "fee"},
-    {"deadline", "asap", "quickly", "quick", "soon", "urgent", "days", "day", "weeks", "week", "months", "month", "date", "launch", "complete", "within", "approval", "timeline"},
-    {"content", "copy", "text", "photos", "photo", "images", "image", "pictures", "descriptions", "description", "logo", "video", "provide", "supply", "write"},
-    {"hosting", "host", "domain", "server", "deploy", "deployment", "aws", "vercel", "netlify", "godaddy"},
-    {"design", "modern", "minimal", "minimalist", "clean", "simple", "professional", "white", "theme", "style", "ui", "ux"},
-    {"page", "pages", "screen", "screens", "template", "templates", "five", "one", "two", "three", "four", "six", "seven", "eight", "ten"},
-    {"analytics", "reporting", "reports", "metrics", "chart", "charts", "sales"},
-    {"notification", "notifications", "alert", "alerts", "sms", "whatsapp", "email"},
+    {"ecommerce", "store", "shop", "webshop"},
+    {"catalogue", "catalog", "browsing", "browse"},
+    {"cart", "basket"}, {"payment", "payments", "pay", "paying"},
+    {"login", "signin", "authentication", "auth"},
+    {"signup", "register", "registration"},
+    {"admin", "administrator", "backoffice"},
+    {"booking", "reservation", "appointment"},
+    {"notification", "alert"}, {"tracking", "track"},
+    {"photo", "picture", "image"}, {"supply", "provide", "send"},
+    {"description", "copy", "text"}, {"host", "hosting"},
+    {"deploy", "deployment"}, {"mobile", "phone", "smartphone"},
+    {"search", "searchable", "lookup"}, {"quizzes", "quiz"},
+    {"available", "have", "exists", "existing"},
+    {"recognition", "recognize"}, {"predict", "predicts", "prediction", "predictive"},
 ]
 
 
 def _tokens(s: str) -> set[str]:
+    s = re.sub(r"\bML\b", "machine learning", s, flags=re.I)
     raw = re.findall(r"[a-z0-9]+", s.lower().replace("e-commerce", "ecommerce").replace("sign-in", "signin").replace("sign-up", "signup"))
     out: set[str] = set()
     for t in raw:
-        if t in _SEMANTIC_STOP or len(t) < 2:
+        if t in _SEMANTIC_STOP or (len(t) < 2 and not t.isdigit()):
             continue
         out.add(t)
         if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
             out.add(t[:-1])
+    for word, numeral in {"one":"1", "two":"2", "three":"3", "four":"4", "five":"5", "six":"6", "seven":"7", "eight":"8", "nine":"9", "ten":"10"}.items():
+        if word in out:
+            out.add(numeral)
     return out
 
 
@@ -229,15 +231,34 @@ def supports_claim(title: str, field: str, value: str, quote: str) -> bool:
         raw_quote = set(re.findall(r"[a-z0-9]+", quote.lower()))
         return bool(raw_claim & raw_quote)
 
-    # Direct token or 5-char stem overlap.
-    if c_tokens & q_tokens:
-        return True
-    for ct in c_tokens:
-        if len(ct) >= 5 and any(qt.startswith(ct[:5]) or ct.startswith(qt[:5]) for qt in q_tokens if len(qt) >= 5):
-            return True
+    # Distinctive claim words must be supported, rather than accepting one shared
+    # generic word ("website") or a related capability ("store" -> "checkout").
+    generic = {"website", "web", "online", "requested", "integration", "implementation",
+               "user", "customer", "client", "builder", "project", "development", "build",
+               "capability", "requirements", "requirement", "approved", "shopping"}
+    core = c_tokens - generic
+    if field != "feature":
+        # Value is the factual payload. Titles are often descriptive labels.
+        payload = _tokens(value) - generic - {"confirmed", "requested", "client", "builder"}
+        core = payload or core
+    if not core:
+        return bool(c_tokens & q_tokens)
 
-    # Synonym-group overlap.
-    for group in _SYNONYM_GROUPS:
-        if (c_tokens & group) and (q_tokens & group):
+    def supported(token: str) -> bool:
+        if token in q_tokens:
             return True
-    return False
+        if any(token in group and q_tokens & group for group in _SYNONYM_GROUPS):
+            return True
+        # An online store may be described behaviorally, but does not imply a
+        # checkout, payment provider, account system or inventory manager.
+        if token in {"ecommerce", "store", "shop"}:
+            return bool(q_tokens & {"product", "products"} and q_tokens & {"order", "orders", "sell", "selling"})
+        if token == "undecided":
+            return bool(re.search(r"\bnot (?:yet )?decided\b", quote, re.I))
+        if token == "payment" and q_tokens & {"stripe", "razorpay", "paypal", "upi"}:
+            return True
+        if token in {"ownership", "content"} and q_tokens & {"provide", "supply", "photos", "copy", "descriptions"}:
+            return True
+        return False
+
+    return all(supported(token) for token in core)

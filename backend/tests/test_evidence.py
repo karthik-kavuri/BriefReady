@@ -90,3 +90,17 @@ def test_semantic_support_rejects_unrelated_quote():
     assert not supports_claim("Facial recognition", "feature", "Requested", "Build a website for my bakery.")
     assert supports_claim("E-commerce store", "feature", "Requested", "Customers should be able to browse products and place orders.")
     assert supports_claim("Online payments", "feature", "Requested", "pay on the website")
+
+
+def test_shared_generic_words_cannot_support_invented_capabilities():
+    from app.services.evidence import supports_claim
+    for title, quote in [
+        ('Website facial recognition', 'Build a website for my bakery.'),
+        ('Google login', 'Customers need login.'),
+        ('Stripe payments', 'Customers can pay online.'),
+        ('Shopping cart', 'Build an online store.'),
+        ('Product inventory management', 'Customers browse products.'),
+    ]:
+        assert not supports_claim(title, 'feature', '', quote), (title, quote)
+    assert supports_claim('Shopping basket', 'feature', '', 'Customers use a cart.')
+    assert supports_claim('Product catalogue', 'feature', '', 'browse products in a catalog')

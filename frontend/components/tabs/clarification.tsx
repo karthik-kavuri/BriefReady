@@ -168,6 +168,7 @@ export function ClarificationTab({
             className="bg-bg/60 text-[14px]"
             aria-label="New client response"
           />
+          {busy && <p role="status" className="mt-2 text-sm text-info">Reviewing the reply and checking evidence for answers and scope changes…</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
@@ -811,6 +812,7 @@ function QuestionCard({
         {editing ? (
           <div className="space-y-2">
             <Textarea
+              aria-label="Edit question text"
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={2}

@@ -5,6 +5,7 @@ import { WorkspaceMotion } from "@/components/workspace-motion";
 import { AppShell } from "@/components/app-shell";
 
 export const metadata: Metadata = {
+  other: { "briefready-revision": process.env.BRIEFREADY_REVISION || "development" },
   title: "BriefReady — turn vague requests into agreed briefs",
   description:
     "Paste a client request and get an evidence-backed project brief: confirmed requirements, unclear wording, missing decisions, a deliverables checklist and questions to send.",

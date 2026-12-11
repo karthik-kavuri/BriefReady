@@ -30,6 +30,8 @@ SINGLE_FACTS = {"budget", "deadline", "page_count", "payment_gateway", "hosting"
 
 
 def _feature_key(title: str) -> str:
+    if _norm(title) in {"product browsing", "browse products", "product catalog browsing", "product catalogue browsing"}:
+        return "product catalogue"
     for canonical, pattern, _ in rules.FEATURES:
         match = re.search(pattern, title, re.I)
         if match:
@@ -99,6 +101,12 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
         # Store the source's exact characters after tolerant matching.
         quote = source[check.start:check.end]
 
+        # A canonical duplicate adds no claim; retain the already verified finding.
+        if any(_duplicate(f, title, field, category, check.start, check.end, quote)
+               for f in rule_extraction.findings):
+            stats["ai_duplicate"] += 1
+            continue
+
         # 1b. Semantic relevance gate: reject quotes that do not support the claim.
         if not supports_claim(title, field, str(item.get("value", "")), quote):
             stats["ai_rejected_quote"] += 1
@@ -106,7 +114,22 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             continue
 
         # 2. Semantic gate: negation and conditionals outrank the model's label.
-        modifier = classify_modifier(source, check.start, check.end)
+        focus_start, focus_end = check.start, check.end
+        if field == "feature":
+            for _, pattern, _ in rules.FEATURES:
+                if re.search(pattern, title, re.I):
+                    focus = re.search(pattern, quote, re.I)
+                    if focus:
+                        focus_start, focus_end = check.start + focus.start(), check.start + focus.end()
+                        break
+            if (focus_start, focus_end) == (check.start, check.end):
+                words = re.findall(r"[a-zA-Z]{4,}", title)
+                for word in words:
+                    focus = re.search(r"\b" + re.escape(word) + r"\b", quote, re.I)
+                    if focus:
+                        focus_start, focus_end = check.start + focus.start(), check.start + focus.end()
+                        break
+        modifier = classify_modifier(source, focus_start, focus_end)
         if modifier == "negated" and category != "excluded":
             category = "excluded"
             stats["ai_downgraded"] += 1
@@ -123,7 +146,7 @@ def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tup
             field, title = "feature", "Online payments"
         canonical_title = _feature_key(title)
         known_features = {_norm(name) for name, _, _ in rules.FEATURES}
-        if field in {"integrations", "other", "payment_gateway"} and canonical_title in known_features:
+        if field != "feature" and canonical_title in known_features:
             field = "feature"
         if field == "payment_gateway" and category == "excluded" and re.search(r"payments?", title, re.I):
             field, title = "feature", "Online payments"

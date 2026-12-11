@@ -69,6 +69,14 @@ class QuestionCreate(BaseModel):
     priority: int = Field(default=3, ge=1, le=5)
 
 
+    @field_validator("text")
+    @classmethod
+    def _question_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Question cannot be blank")
+        return value.strip()
+
+
 class RequirementUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     value: str | None = Field(default=None, max_length=2000)
@@ -90,6 +98,14 @@ class PricingCreate(BaseModel):
     essential: bool = True
     priority: int = Field(default=3, ge=1, le=5)
     description: str = Field(default="", max_length=600)
+
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Feature name cannot be blank")
+        return value.strip()
 
 
 class PricingUpdate(BaseModel):

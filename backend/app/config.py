@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 
     app_name: str = "BriefReady API"
     environment: str = "development"
+    app_revision: str = "development"
 
     # --- Database -------------------------------------------------------
     database_url: str = "sqlite:///./briefready.db"
@@ -21,9 +22,9 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:3000"
 
     # --- AI provider ----------------------------------------------------
-    ai_provider: Literal["gemini", "adaption"] = "gemini"
+    ai_provider: Literal["gemini", "adaption"] = "adaption"
     adaption_api_key: str = ""
-    adaption_model: str = "glm-5.2"
+    adaption_model: str = "glm-5.3-flash"
     adaption_timeout_seconds: float = 25.0
     adaption_max_output_tokens: int = 8192
     gemini_api_key: str = ""

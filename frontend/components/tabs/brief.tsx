@@ -204,7 +204,7 @@ export function BriefTab({
       <div className="min-w-0 space-y-3">
         {brief.stale ? (
           <Alert tone="warn">
-            A client response changed this project, but you have edited this
+            This project changed, but you have edited this
             brief by hand. It has not been overwritten. Rebuild it from the
             current facts, or keep your edits.
             <div className="mt-2 flex gap-1.5">
@@ -1027,6 +1027,7 @@ function EditableBlock({
       {editing ? (
         <div className="mt-1.5 space-y-1.5">
           <Textarea
+            aria-label={`Edit ${label}`}
             rows={3}
             value={draft}
             onChange={(e) => onDraft(e.target.value)}

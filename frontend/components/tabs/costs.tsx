@@ -415,6 +415,7 @@ export function CostsTab({
                 Feature
               </label>
               <Input
+                aria-label="New feature name"
                 autoFocus
                 value={draft.name}
                 onChange={(e) =>
@@ -428,6 +429,7 @@ export function CostsTab({
                 Price (INR)
               </label>
               <Input
+                aria-label="New feature price in rupees"
                 value={draft.price_inr}
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, price_inr: e.target.value }))
@@ -653,6 +655,7 @@ function FeatureRow({
               </label>
               <div className="flex items-center gap-1.5">
                 <Input
+                  aria-label={`Price for ${feature.name} in rupees`}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   className="mono h-8 text-xs"
