@@ -40,7 +40,7 @@ Docker Compose configuration was not executed because Docker is unavailable loca
 | Setting | Production value/purpose |
 | --- | --- |
 | AI_PROVIDER | adaption |
-| ADAPTION_MODEL | glm-5.3-flash |
+| ADAPTION_MODEL | gemma-4-26b-a4b-it |
 | ADAPTION_API_KEY | Server-only secret; never shown or committed |
 | ADAPTION_TIMEOUT_SECONDS | 25 |
 | ADAPTION_MAX_OUTPUT_TOKENS | 8192 |

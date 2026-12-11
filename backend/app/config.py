@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # --- AI provider ----------------------------------------------------
     ai_provider: Literal["gemini", "adaption"] = "adaption"
     adaption_api_key: str = ""
-    adaption_model: str = "glm-5.3-flash"
+    adaption_model: str = "gemma-4-26b-a4b-it"
     adaption_timeout_seconds: float = 25.0
     adaption_max_output_tokens: int = 8192
     gemini_api_key: str = ""
