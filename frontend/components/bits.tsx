@@ -145,12 +145,14 @@ export function Expandable({
 
 export function CopyButton({
   text,
+  review,
   label = "Copy",
   size = "sm",
   variant = "ghost",
   className,
 }: {
   text: string;
+  review?: (text: string) => Promise<string>;
   label?: string;
   size?: "sm" | "md";
   variant?: "ghost" | "secondary" | "outline";
@@ -158,6 +160,7 @@ export function CopyButton({
 }) {
   const { push } = useToast();
   const [done, setDone] = React.useState(false);
+  const [reviewing, setReviewing] = React.useState(false);
 
   return (
     <Button
@@ -165,9 +168,40 @@ export function CopyButton({
       variant={variant}
       size={size}
       className={className}
+      loading={reviewing}
+      disabled={!text.trim()}
       onClick={async (e) => {
         e.stopPropagation();
-        const ok = await copyText(text);
+        let ok: boolean;
+        if (review) {
+          setReviewing(true);
+          try {
+            const approval = review(text);
+            if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+              // Keep the clipboard write inside the click gesture. Its contents
+              // only become available once the server has approved the text.
+              const item = new ClipboardItem({
+                "text/plain": approval.then((value) => new Blob([value], { type: "text/plain" })),
+              });
+              const write = navigator.clipboard.write([item]).then(() => true, () => false);
+              await approval;
+              ok = await write;
+            } else {
+              ok = await copyText(await approval);
+            }
+          } catch (error) {
+            push({
+              title: "AI approval required",
+              description: error instanceof Error ? error.message : "Try the review again.",
+              tone: "error",
+            });
+            return;
+          } finally {
+            setReviewing(false);
+          }
+        } else {
+          ok = await copyText(text);
+        }
         setDone(ok);
         push(
           ok
@@ -190,7 +224,7 @@ export function CopyButton({
       ) : (
         <Copy className="h-3.5 w-3.5" />
       )}
-      <span className="hidden sm:inline">{done ? "Copied" : label}</span>
+      <span className="hidden sm:inline">{reviewing ? "Reviewing…" : done ? "Copied" : label}</span>
     </Button>
   );
 }

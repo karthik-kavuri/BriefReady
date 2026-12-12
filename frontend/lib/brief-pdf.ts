@@ -1,27 +1,11 @@
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 
+import { parseBriefText } from "./brief-document";
+
 const TEAL = "#087f79";
 
 export function buildBriefPdfDefinition(text: string, title: string, exported = new Date()): TDocumentDefinitions {
-  const lines = text.split("\n");
-  const documentTitle = lines[0]?.startsWith("# ") ? lines.shift()!.slice(2) : title;
-  const facts: Record<string, string> = {};
-  // Only lift the generated metadata block, never matching text elsewhere.
-  while (lines[0] === "") lines.shift();
-  while (/^(Client|Deadline|Budget): /.test(lines[0] || "")) {
-    const line = lines.shift()!;
-    const colon = line.indexOf(":");
-    facts[line.slice(0, colon)] = line.slice(colon + 1).trim();
-  }
-  const groups: { heading: string; lines: string[] }[] = [];
-  let group = { heading: "Summary", lines: [] as string[] };
-  for (const line of lines) {
-    if (line.startsWith("## ")) {
-      if (group.lines.some(Boolean)) groups.push(group);
-      group = { heading: line.slice(3), lines: [] };
-    } else group.lines.push(line);
-  }
-  if (group.lines.some(Boolean)) groups.push(group);
+  const { title: documentTitle, facts, groups } = parseBriefText(text, title);
   const content: Content[] = [
     { columns: [
       { text: "BRIEFREADY", color: TEAL, bold: true, fontSize: 10, characterSpacing: 1.4 },
@@ -45,7 +29,7 @@ export function buildBriefPdfDefinition(text: string, title: string, exported = 
     content.push({ text: section.heading.toUpperCase(), style: "heading", headlineLevel: 1, id: sectionId });
     content.push({ canvas: [{ type: "line", x1: 0, y1: 0, x2: 511, y2: 0, lineWidth: 0.5, lineColor: "#d1d5d8" }], margin: [0, 0, 0, 9] });
     const items = section.lines.filter(line => line.trim());
-    if (items.length && items.every(line => line.startsWith("- ")) && /^(features|deliverables|confirmed requirements)$/i.test(section.heading)) {
+    if (items.length && items.every(line => line.startsWith("- ")) && /^(scope of work|features|deliverables|confirmed requirements)$/i.test(section.heading)) {
       content.push({ table: { headerRows: 1, keepWithHeaderRows: 2, widths: [24, "*"], dontBreakRows: true,
         body: [[{ text: "#", style: "tableLabel" }, { text: section.heading.toUpperCase(), style: "tableLabel" }],
           ...items.map((line, index) => [

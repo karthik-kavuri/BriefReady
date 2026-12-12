@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  Copy,
   FileText,
   GitCompareArrows,
   History,
@@ -14,7 +13,6 @@ import {
   Plus,
   RotateCcw,
   Trash2,
-  Printer,
   Download,
   Eye,
   ShieldCheck,
@@ -27,6 +25,7 @@ import {
   Evidence,
   Expandable,
 } from "@/components/bits";
+import { briefEditorDocument, briefText, parseBriefText } from "@/lib/brief-document";
 import { api } from "@/lib/api";
 import type { BriefSections, Project } from "@/lib/types";
 import { cn, dateLabel } from "@/lib/utils";
@@ -58,8 +57,8 @@ const COPY_SECTIONS: { key: keyof BriefSections; label: string }[] = [
   { key: "budget", label: "Budget" },
   { key: "hosting", label: "Hosting" },
   { key: "content_ownership", label: "Content ownership" },
-  { key: "acceptance_criteria", label: "Acceptance criteria" },
-  { key: "definition_of_done", label: "Definition of done" },
+  { key: "acceptance_criteria", label: "What to show at sign-off" },
+  { key: "definition_of_done", label: "What to hand over" },
 ];
 
 export function BriefTab({
@@ -95,6 +94,7 @@ export function BriefTab({
   const [preview, setPreview] = React.useState<{
     title: string;
     sections: BriefSections;
+    versionId?: string;
   } | null>(null);
   const [editDeliverable, setEditDeliverable] = React.useState<string | null>(
     null,
@@ -104,13 +104,21 @@ export function BriefTab({
   const sections = brief?.sections ?? {};
   const edited = brief?.edited_fields ?? [];
 
-  const downloadPdf = async (documentSections = sections) => {
+  const review = (kind: "brief" | "checklist", versionId?: string) =>
+    async (text: string) => (await api.reviewShare(project.id, kind, text, versionId)).text;
+
+  const downloadPdf = async (documentSections = sections, versionId?: string) => {
     setDownloading(true);
     try {
+      const text = await review("brief", versionId)(serialise(project, documentSections));
       const { downloadBriefPdf } = await import("@/lib/brief-pdf");
-      await downloadBriefPdf(serialise(project, documentSections), String(documentSections.title || project.name));
-    } catch {
-      push({ title: "Could not download PDF", description: "Please try again.", tone: "error" });
+      await downloadBriefPdf(text, String(documentSections.title || project.name));
+    } catch (error) {
+      push({
+        title: "PDF download stopped",
+        description: error instanceof Error ? error.message : "Please try again.",
+        tone: "error",
+      });
     } finally {
       setDownloading(false);
     }
@@ -140,17 +148,7 @@ export function BriefTab({
   };
 
   const initialDocument: JSONContent = (sections.rich_document as
-    JSONContent | undefined) ?? {
-    type: "doc",
-    content: serialise(project)
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => ({
-        type: line.startsWith("#") ? "heading" : "paragraph",
-        ...(line.startsWith("#") ? { attrs: { level: 2 } } : {}),
-        content: [{ type: "text", text: line.replace(/^#+\s*/, "") }],
-      })),
-  };
+    JSONContent | undefined) ?? briefEditorDocument(serialise(project));
   const saveDocument = async (doc: JSONContent, text: string) => {
     setSaving(true);
     try {
@@ -172,23 +170,6 @@ export function BriefTab({
       setSaving(false);
     }
   };
-  const copyAll = async () => {
-    const text = String(sections.rich_document_text || serialise(project));
-    const ok = await navigator.clipboard
-      .writeText(text)
-      .then(() => true)
-      .catch(() => false);
-    push(
-      ok
-        ? {
-            title: "Brief copied",
-            description: "Paste it into your proposal or email.",
-            tone: "success",
-          }
-        : { title: "Clipboard blocked", tone: "error" },
-    );
-  };
-
   if (!brief) {
     return (
       <EmptyState
@@ -259,9 +240,7 @@ export function BriefTab({
               <Button size="sm" variant="secondary" loading={downloading} disabled={documentEditing} title={documentEditing ? "Save your document before downloading" : undefined} onClick={() => downloadPdf()}>
                 <Download className="h-3.5 w-3.5" /> Download PDF
               </Button>
-              <Button size="sm" variant="ghost" onClick={copyAll}>
-                <Copy className="h-3.5 w-3.5" /> Copy brief
-              </Button>
+              <CopyButton text={serialise(project)} review={review("brief")} label="Copy brief" />
               <Button
                 size="sm"
                 variant="primary"
@@ -292,7 +271,7 @@ export function BriefTab({
           ) : (
             <div className="space-y-6 p-6 sm:p-8">
               <div>
-                <h2 className="font-serif text-[20px] tracking-tight text-ink">
+              <h2 className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
                   {sections.title ?? project.name}
                 </h2>
                 <p className="mt-1 text-[13px] text-faint">
@@ -331,6 +310,7 @@ export function BriefTab({
                         <CopyButton
                           text={String(sections[key] ?? "To be confirmed")}
                           label={`Copy ${label}`}
+                          review={review("brief")}
                         />
                         <button
                           onClick={() => {
@@ -395,8 +375,23 @@ export function BriefTab({
                 )}
               />
               <BriefList
-                label="Features in scope"
+                label="Scope of work"
                 items={(sections.features ?? []).map((f) => f.title)}
+              />
+              <EditableBlock
+                label="Draft commercial terms"
+                value={sections.commercial_terms || "Add terms if needed"}
+                isEdited={edited.includes("commercial_terms")}
+                editing={editing === "commercial_terms"}
+                draft={draft}
+                saving={saving}
+                onDraft={setDraft}
+                onEdit={() => {
+                  setEditing("commercial_terms");
+                  setDraft(sections.commercial_terms ?? "");
+                }}
+                onCancel={() => setEditing(null)}
+                onSave={() => save("commercial_terms")}
               />
 
               {(sections.outstanding_decisions ?? []).length ? (
@@ -487,6 +482,7 @@ export function BriefTab({
                   )
                   .join("\n")}
                 label="Copy checklist"
+                review={review("checklist")}
               />
             </div>
             <div className="space-y-1">
@@ -726,13 +722,14 @@ export function BriefTab({
                           setPreview({
                             title: `Version ${v.version_no}`,
                             sections: v.sections,
+                            versionId: v.status === "approved" ? v.id : undefined,
                           })
                         }
                       >
                         <Eye className="h-3 w-3" />
                         Preview
                       </Button>
-                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => downloadPdf(v.sections)}>
+                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => downloadPdf(v.sections, v.status === "approved" ? v.id : undefined)}>
                         <Download className="h-3 w-3" /> Download PDF
                       </Button>
                       <Button
@@ -762,26 +759,11 @@ export function BriefTab({
                       >
                         <RotateCcw className="h-3 w-3" /> Restore
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={async () => {
-                          const ok = await navigator.clipboard
-                            .writeText(serialise(project, v.sections))
-                            .then(() => true)
-                            .catch(() => false);
-                          push(
-                            ok
-                              ? {
-                                  title: `v${v.version_no} copied`,
-                                  tone: "success",
-                                }
-                              : { title: "Clipboard blocked", tone: "error" },
-                          );
-                        }}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </Button>
+                      <CopyButton
+                        text={serialise(project, v.sections)}
+                        review={review("brief", v.status === "approved" ? v.id : undefined)}
+                        label={`Copy version ${v.version_no}`}
+                      />
                     </div>
                   </Expandable>
                 ))
@@ -807,26 +789,19 @@ export function BriefTab({
       <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
         <DialogContent
           title={preview?.title ?? "Preview"}
-          description="Review the document as it will be shared."
+          description="Copying or downloading runs an AI check against the project record."
           className="brief-print-preview !w-[min(840px,calc(100vw-2rem))]"
         >
           <Button
             variant="outline"
-            onClick={() => window.print()}
+            loading={downloading}
+            onClick={() => preview && downloadPdf(preview.sections, preview.versionId)}
             className="mb-4"
           >
-            <Printer className="h-4 w-4" />
-            Print / Save as PDF
+            <Download className="h-4 w-4" />
+            Download PDF
           </Button>
-          {preview?.sections.rich_document ? (
-            <RichDocument
-              document={preview.sections.rich_document as JSONContent}
-            />
-          ) : (
-            <pre className="whitespace-pre-wrap rounded-xl bg-white p-4 font-sans text-sm leading-relaxed">
-              {preview ? serialise(project, preview.sections) : ""}
-            </pre>
-          )}
+          {preview && <ClientBriefPreview sections={preview.sections} projectName={project.name} />}
         </DialogContent>
       </Dialog>
       <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
@@ -1063,79 +1038,46 @@ function EditableBlock({
 }
 
 function serialise(project: Project, sectionsOverride?: BriefSections): string {
-  const s = sectionsOverride ?? project.brief?.sections ?? {};
-  if (s.rich_document_text) return String(s.rich_document_text);
-  const lines: string[] = [];
-  lines.push(`# ${s.title ?? project.name}`);
-  lines.push("");
-  lines.push(`Client: ${s.client || "To be confirmed"}`);
-  lines.push(`Deadline: ${s.deadline || "To be confirmed"}`);
-  lines.push(`Budget: ${s.budget || "To be confirmed"}`);
-  lines.push("");
-  if (s.overview) lines.push(String(s.overview), "");
-  if ((s.confirmed_requirements ?? []).length) {
-    lines.push("## Confirmed requirements");
-    (s.confirmed_requirements ?? []).forEach((r) =>
-      lines.push(`- ${r.title}${r.value ? `: ${r.value}` : ""}`),
-    );
-    lines.push("");
-  }
-  if ((s.features ?? []).length) {
-    lines.push("## Features");
-    (s.features ?? []).forEach((f) => lines.push(`- ${f.title}`));
-    lines.push("");
-  }
-  if ((s.deliverables ?? []).length) {
-    lines.push("## Deliverables");
-    (s.deliverables ?? []).forEach((d) =>
-      lines.push(`- ${d.text} (${d.origin})`),
-    );
-    lines.push("");
-  }
-  for (const key of [
-    "objectives",
-    "constraints",
-    "technical_requirements",
-  ] as const) {
-    const items = s[key];
-    if (Array.isArray(items) && items.length) {
-      lines.push(`## ${key.replace(/_/g, " ")}`);
-      items.forEach((item: string | { title: string; value: string }) =>
-        lines.push(
-          typeof item === "string"
-            ? `- ${item}`
-            : `- ${item.title}: ${item.value}`,
-        ),
-      );
-    }
-  }
-  if ((s.proposed_scope ?? []).length) {
-    lines.push("## Proposed scope awaiting decisions");
-    (s.proposed_scope ?? []).forEach((p) =>
-      lines.push(`- ${p.feature} (${p.type}) ${p.price_impact}`),
-    );
-  }
-  lines.push("## Responsibilities");
-  lines.push(
-    `- Hosting: ${(s.responsibilities ?? []).find((r) => r.title.toLowerCase().includes("hosting"))?.value ?? "To be confirmed"}`,
+  return briefText(sectionsOverride ?? project.brief?.sections ?? {}, project.name);
+}
+
+function ClientBriefPreview({ sections, projectName }: { sections: BriefSections; projectName: string }) {
+  const document = parseBriefText(briefText(sections, projectName), projectName);
+  return (
+    <article className="overflow-hidden rounded-2xl border border-line bg-white text-ink">
+      <header className="border-b border-line bg-[#eef2fb] p-5 sm:p-8">
+        <SectionLabel>Project brief</SectionLabel>
+        <h3 className="mt-2 break-words font-serif text-3xl leading-tight sm:text-4xl">{document.title}</h3>
+      </header>
+      <div className="p-5 sm:p-8">
+      {Object.keys(document.facts).length > 0 && (
+        <dl className="grid overflow-hidden rounded-xl border border-line bg-bg sm:grid-cols-3 sm:divide-x sm:divide-line">
+          {Object.entries(document.facts).map(([label, value]) => (
+            <div key={label} className="min-w-0 p-3 sm:p-4">
+              <dt className="text-xs text-muted">{label === "Budget" ? "Client budget" : label}</dt>
+              <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {document.groups.map((section, index) => (
+        <section key={index} className={cn(
+          "mt-6 break-words rounded-xl border border-line px-4 py-4 sm:px-5",
+          section.heading === "Still to agree" ? "bg-[#fff9ed]" : "bg-white",
+        )}>
+          <h4 className="text-base font-semibold">{section.heading}</h4>
+          {section.lines.every((line) => line.startsWith("- ")) ? (
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+              {section.lines.map((line, i) => <li key={i}>{line.slice(2)}</li>)}
+            </ul>
+          ) : (
+            <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted">
+              {section.lines.map((line, i) => <p key={i}>{line}</p>)}
+            </div>
+          )}
+        </section>
+      ))}
+      </div>
+    </article>
   );
-  lines.push(`- Content: ${s.content_ownership || "To be confirmed"}`);
-  lines.push(
-    `- Acceptance criteria: ${s.acceptance_criteria || "To be confirmed"}`,
-  );
-  lines.push(
-    `- Definition of done: ${s.definition_of_done || "To be confirmed"}`,
-  );
-  lines.push("");
-  if ((s.outstanding_decisions ?? []).length) {
-    lines.push("## Outstanding decisions");
-    (s.outstanding_decisions ?? []).forEach((d) => lines.push(`- ${d}`));
-    lines.push("");
-  }
-  if ((s.out_of_scope ?? []).length) {
-    lines.push("## Out of scope");
-    (s.out_of_scope ?? []).forEach((d) => lines.push(`- ${d}`));
-    lines.push("");
-  }
-  return lines.join("\n");
 }

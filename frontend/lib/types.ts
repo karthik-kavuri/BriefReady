@@ -110,7 +110,11 @@ export interface BriefSections {
   features?: { title: string; evidence: string }[];
   deliverables?: { text: string; origin: string }[];
   responsibilities?: { title: string; value: string }[];
+  hosting?: string;
   content_ownership?: string;
+  constraints?: { title: string; value: string }[];
+  technical_requirements?: { title: string; value: string }[];
+  commercial_terms?: string;
   budget?: string;
   deadline?: string;
   acceptance_criteria?: string;

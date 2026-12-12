@@ -218,6 +218,12 @@ export const api = {
   refreshBrief: (projectId: string) =>
     request(`/api/projects/${projectId}/brief/refresh`, { method: "POST" }),
 
+  reviewShare: (projectId: string, kind: "brief" | "checklist" | "questions", text: string, versionId?: string) =>
+    request<{ text: string }>(`/api/projects/${projectId}/brief/share-review`, {
+      method: "POST",
+      body: JSON.stringify({ kind, text, version_id: versionId }),
+    }),
+
   approveBrief: (projectId: string, note: string) =>
     request<{ project: Project }>(`/api/projects/${projectId}/brief/approve`, {
       method: "POST",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import json
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -136,6 +137,12 @@ class BriefUpdate(BaseModel):
 
 class ApproveIn(BaseModel):
     note: str = Field(default="", max_length=500)
+
+
+class ShareReviewIn(BaseModel):
+    kind: Literal["brief", "checklist", "questions"]
+    text: str = Field(min_length=1, max_length=100_000)
+    version_id: str | None = Field(default=None, max_length=64)
 
 
 class ConflictResolveIn(BaseModel):

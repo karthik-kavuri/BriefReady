@@ -3,19 +3,68 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import BriefVersion, Deliverable, Project
-from app.schemas import ApproveIn, BriefUpdate
+from app.models import BriefVersion, ClientResponse, Deliverable, Project, RequestSnapshot
+from app.ratelimit import limit
+from app.schemas import ApproveIn, BriefUpdate, ShareReviewIn
 from app.serializers import brief_version, deliverable as ser_deliverable, workspace_payload
-from app.services import workspace
+from app.services import ai, workspace
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned
 
 router = APIRouter(tags=["brief"])
+
+
+@router.post("/projects/{project_id}/brief/share-review")
+def review_share(
+    payload: ShareReviewIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    limit(request, "share-review", 3)
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="There is no content to review.")
+    if payload.version_id:
+        version = db.get(BriefVersion, payload.version_id)
+        if not version or version.project_id != project.id or version.status != "approved":
+            raise HTTPException(status_code=404, detail="Saved version not found.")
+        source = dict(version.sections)
+        source.pop("rich_document", None)
+        source.pop("rich_document_text", None)
+    else:
+        snapshot = db.scalars(select(RequestSnapshot).where(
+            RequestSnapshot.project_id == project.id
+        ).order_by(RequestSnapshot.seq.desc()).limit(1)).first()
+        replies = db.scalars(select(ClientResponse).where(
+            ClientResponse.project_id == project.id
+        ).order_by(ClientResponse.seq)).all()
+        source = {
+            "current_brief_facts": workspace.compose_brief(db, project),
+            "client_request": snapshot.text if snapshot else "",
+            "client_replies": [reply.text for reply in replies],
+        }
+    if len(payload.text) + len(json.dumps(source, ensure_ascii=False)) > 48_000:
+        raise HTTPException(status_code=413, detail="This content is too long for a complete AI review. No copy or download was released.")
+    db.rollback()
+    try:
+        verdict = ai.review_for_sharing(payload.kind, payload.text, source)
+    except (ai.AIUnavailable, ValueError, TypeError):
+        raise HTTPException(status_code=503, detail="AI review is unavailable. Try again before sharing.") from None
+    if not isinstance(verdict, dict) or type(verdict.get("approved")) is not bool:
+        raise HTTPException(status_code=503, detail="AI review did not return a valid decision. Try again before sharing.")
+    if not verdict["approved"]:
+        feedback = verdict.get("feedback")
+        raise HTTPException(
+            status_code=422,
+            detail=feedback.strip()[:500] if isinstance(feedback, str) and feedback.strip()
+            else "AI flagged this content. Check the scope and client facts before sharing.",
+        )
+    return {"text": payload.text}
 
 
 @router.post("/projects/{project_id}/brief/refresh")
@@ -118,7 +167,7 @@ def _diff(base: dict, target: dict) -> dict:
             for item in sections.get(key, []) or []:
                 if isinstance(item, dict):
                     out[f"deliverable:{item.get('text')}"] = item.get("origin", "")
-        for key in ("title", "overview", "budget", "deadline", "hosting", "content_ownership", "acceptance_criteria", "definition_of_done", "rich_document_text"):
+        for key in ("title", "overview", "budget", "deadline", "hosting", "content_ownership", "acceptance_criteria", "definition_of_done", "commercial_terms", "rich_document_text"):
             out[key] = str(sections.get(key, ""))
         return out
 

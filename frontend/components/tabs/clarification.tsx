@@ -8,7 +8,6 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   CircleCheck,
-  Copy,
   Minus,
   Plus,
   Send,
@@ -32,6 +31,7 @@ import {
   EmptyState,
   Evidence,
   Expandable,
+  CopyButton,
   SearchField,
 } from "@/components/bits";
 import { useToast } from "@/components/ui/toast";
@@ -151,24 +151,6 @@ export function ClarificationTab({
     } finally {
       setBusy(false);
     }
-  };
-
-  const copyUnanswered = async () => {
-    if (!unanswered.length) return;
-    const body = unanswered.map((q, i) => `${i + 1}. ${q.text}`).join("\n\n");
-    const ok = await navigator.clipboard
-      .writeText(body)
-      .then(() => true)
-      .catch(() => false);
-    push(
-      ok
-        ? {
-            title: `${unanswered.length} questions copied`,
-            description: "Paste them into your existing chat or email.",
-            tone: "success",
-          }
-        : { title: "Clipboard blocked by the browser", tone: "error" },
-    );
   };
 
   return (
@@ -322,14 +304,11 @@ export function ClarificationTab({
             <Button size="sm" variant="ghost" onClick={() => setOpen({})}>
               <ChevronsDownUp className="h-3.5 w-3.5" /> Collapse
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={copyUnanswered}
-              disabled={!unanswered.length}
-            >
-              <Copy className="h-3.5 w-3.5" /> Copy unanswered
-            </Button>
+            <CopyButton
+              label="Copy unanswered"
+              text={unanswered.map((q, i) => `${i + 1}. ${q.text}`).join("\n\n")}
+              review={async (text) => (await api.reviewShare(project.id, "questions", text)).text}
+            />
           </div>
         </div>
 
@@ -946,23 +925,11 @@ function QuestionCard({
             <Trash2 className="h-3 w-3" />
           </Button>
           <span className="ml-auto">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={async () => {
-                const ok = await navigator.clipboard
-                  .writeText(q.text)
-                  .then(() => true)
-                  .catch(() => false);
-                push(
-                  ok
-                    ? { title: "Question copied", tone: "success" }
-                    : { title: "Clipboard blocked", tone: "error" },
-                );
-              }}
-            >
-              <Copy className="h-3 w-3" /> Copy
-            </Button>
+            <CopyButton
+              label="Copy question"
+              text={q.text}
+              review={async (text) => (await api.reviewShare(projectId, "questions", text)).text}
+            />
           </span>
         </div>
       </div>
