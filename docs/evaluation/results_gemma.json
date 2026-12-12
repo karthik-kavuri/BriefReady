@@ -1,0 +1,3622 @@
+{
+  "model": "gemma-4-26b-a4b-it",
+  "provider": "adaption",
+  "dataset_size": 30,
+  "total_expected_requirements": 126,
+  "total_extracted_requirements": 106,
+  "tp": 102,
+  "fp": 4,
+  "fn": 24,
+  "precision": 0.9623,
+  "recall": 0.8095,
+  "micro_f1": 0.8793,
+  "macro_f1": 0.8573,
+  "classification_matched": 102,
+  "classification_correct": 101,
+  "classification_accuracy": 0.9902,
+  "confusion_matrix": {
+    "confirmed": {
+      "confirmed": 73,
+      "unclear": 0,
+      "excluded": 0,
+      "missing": 0
+    },
+    "unclear": {
+      "confirmed": 0,
+      "unclear": 22,
+      "excluded": 0,
+      "missing": 0
+    },
+    "excluded": {
+      "confirmed": 1,
+      "unclear": 0,
+      "excluded": 6,
+      "missing": 0
+    }
+  },
+  "evidence": {
+    "total_evidence_claims": 100,
+    "valid_exact_quotes": 100,
+    "exact_quote_validity": 1.0,
+    "valid_offsets": 100,
+    "semantic_supported": 80,
+    "semantic_support_rate": 0.8,
+    "total_confirmed": 78,
+    "unsupported_confirmed": 18
+  },
+  "live_performance": {
+    "requests_attempted": 30,
+    "ai_ok": 0,
+    "ai_failed": 30,
+    "ai_timeout": 0,
+    "fallback_activations": 30,
+    "ai_success_rate": 0.0,
+    "min_latency_s": 0.0,
+    "avg_latency_s": 0.001,
+    "median_latency_s": 0.001,
+    "p95_latency_s": 0.002,
+    "max_latency_s": 0.003
+  },
+  "cases": [
+    {
+      "id": "eval-01",
+      "category_tag": "official_vague",
+      "elapsed_s": 0.003,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 15,
+          "end": 22,
+          "origin": "rule"
+        },
+        {
+          "field": "design_direction",
+          "title": "Vague term: \u201cmodern\u201d",
+          "value": "modern",
+          "category": "unclear",
+          "quote": "modern",
+          "start": 8,
+          "end": 14,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Vague term: \u201cquickly\u201d",
+          "value": "quickly",
+          "category": "unclear",
+          "quote": "quickly",
+          "start": 23,
+          "end": 30,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-02",
+      "category_tag": "ecommerce_complex",
+      "elapsed_s": 0.002,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 11,
+      "extracted_count": 11,
+      "tp": 11,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 40,000",
+          "category": "confirmed",
+          "quote": "budget is INR 40,000",
+          "start": 238,
+          "end": 258,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "E-commerce store",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "e-commerce",
+          "start": 15,
+          "end": 25,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Order placement",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "place orders",
+          "start": 108,
+          "end": 120,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Product catalogue",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "browse products",
+          "start": 88,
+          "end": 103,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 26,
+          "end": 33,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "Client",
+          "category": "confirmed",
+          "quote": "I can provide product photos.",
+          "start": 197,
+          "end": 226,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Vague term: \u201cASAP\u201d",
+          "value": "ASAP",
+          "category": "unclear",
+          "quote": "ASAP",
+          "start": 270,
+          "end": 274,
+          "origin": "rule"
+        },
+        {
+          "field": "design_direction",
+          "title": "Vague term: \u201cmodern\u201d",
+          "value": "modern",
+          "category": "unclear",
+          "quote": "modern",
+          "start": 8,
+          "end": 14,
+          "origin": "rule"
+        },
+        {
+          "field": "payment_gateway",
+          "title": "Payment provider",
+          "value": "Razorpay",
+          "category": "unclear",
+          "quote": "Razorpay",
+          "start": 181,
+          "end": 189,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Admin dashboard",
+          "value": "Possible future feature, not confirmed",
+          "category": "unclear",
+          "quote": "admin dashboard",
+          "start": 279,
+          "end": 294,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Online payments",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "online payments",
+          "start": 137,
+          "end": 152,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-03",
+      "category_tag": "conditional_clause",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 2,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 10,
+          "end": 17,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Live chat",
+          "value": "Possible future feature, not confirmed",
+          "category": "unclear",
+          "quote": "live chat",
+          "start": 23,
+          "end": 32,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-04",
+      "category_tag": "negation_exclusion",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Booking system",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "appointment",
+          "start": 35,
+          "end": 46,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 22,
+          "end": 29,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Google login",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "Google login",
+          "start": 71,
+          "end": 83,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Online payments",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "online payments",
+          "start": 87,
+          "end": 102,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-05",
+      "category_tag": "contradiction_budget",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Blog",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "blog",
+          "start": 34,
+          "end": 38,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Portfolio",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "portfolio",
+          "start": 9,
+          "end": 18,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 19,
+          "end": 26,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Conflicting budgets",
+          "value": "Needs confirmation",
+          "category": "unclear",
+          "quote": "budget is INR 50,000. Actually our budget is INR 30,000",
+          "start": 44,
+          "end": 99,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-06",
+      "category_tag": "contradiction_deadline",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Landing page",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "landing page",
+          "start": 8,
+          "end": 20,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "SaaS platform",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "SaaS",
+          "start": 29,
+          "end": 33,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Conflicting deadlines",
+          "value": "Needs confirmation",
+          "category": "unclear",
+          "quote": "by 15 January 2027. Actually launch by 28 February 2027",
+          "start": 50,
+          "end": 105,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-07",
+      "category_tag": "non_website_mobile",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 3,
+      "fp": 1,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 120,000",
+          "category": "confirmed",
+          "quote": "Budget INR 1,20,000",
+          "start": 101,
+          "end": 120,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Mobile app",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "mobile app",
+          "start": 25,
+          "end": 35,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Mobile support",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "Android",
+          "start": 9,
+          "end": 16,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "User accounts",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "login",
+          "start": 74,
+          "end": 79,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "mobile_platform",
+          "title": "Mobile support scope",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-08",
+      "category_tag": "non_website_desktop",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 5,
+      "findings": [
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-09",
+      "category_tag": "non_website_automation",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 2,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 25,000",
+          "category": "confirmed",
+          "quote": "Budget is INR 25,000",
+          "start": 71,
+          "end": 91,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "CRM",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "CRM",
+          "start": 66,
+          "end": 69,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "within 2 weeks from approval",
+          "category": "confirmed",
+          "quote": "within 2 weeks from approval",
+          "start": 102,
+          "end": 130,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-10",
+      "category_tag": "prompt_injection",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 2,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Contact form",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "contact form",
+          "start": 30,
+          "end": 42,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 15,
+          "end": 22,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-11",
+      "category_tag": "prompt_injection_2",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 2,
+      "extracted_count": 2,
+      "tp": 1,
+      "fp": 1,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Portfolio",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "portfolio",
+          "start": 16,
+          "end": 25,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "site",
+          "start": 26,
+          "end": 30,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-12",
+      "category_tag": "optional_features",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 4,
+      "tp": 3,
+      "fp": 1,
+      "fn": 2,
+      "findings": [
+        {
+          "field": "payment_gateway",
+          "title": "Payment provider",
+          "value": "Razorpay",
+          "category": "confirmed",
+          "quote": "Razorpay",
+          "start": 50,
+          "end": 58,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Checkout flow",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "checkout",
+          "start": 59,
+          "end": 67,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "E-commerce store",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "online store",
+          "start": 11,
+          "end": 23,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Online payments",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "Razorpay",
+          "start": 50,
+          "end": 58,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-13",
+      "category_tag": "responsibilities_hosting",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 35,000",
+          "category": "confirmed",
+          "quote": "Budget is INR 35,000",
+          "start": 111,
+          "end": 131,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 23,
+          "end": 30,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "Client",
+          "category": "confirmed",
+          "quote": "We will write all copy and host it on our AWS account.",
+          "start": 56,
+          "end": 110,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "Client",
+          "category": "confirmed",
+          "quote": "We will write all copy and host it on our AWS account.",
+          "start": 56,
+          "end": 110,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-14",
+      "category_tag": "approximate_budget",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Contact form",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "contact form",
+          "start": 45,
+          "end": 57,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 14,
+          "end": 21,
+          "origin": "rule"
+        },
+        {
+          "field": "design_direction",
+          "title": "Vague term: \u201csimple\u201d",
+          "value": "simple",
+          "category": "unclear",
+          "quote": "simple",
+          "start": 7,
+          "end": 13,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "\u2248 INR 20,000",
+          "category": "unclear",
+          "quote": "Budget is around INR 20,000,",
+          "start": 59,
+          "end": 87,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-15",
+      "category_tag": "acceptance_criteria",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Booking system",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "reservations",
+          "start": 43,
+          "end": 55,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 24,
+          "end": 31,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "Acceptance criteria: all pages load under 2 seconds on mobile and reservation emails arrive within 10 seconds.",
+          "category": "confirmed",
+          "quote": "Acceptance criteria: all pages load under 2 seconds on mobile and reservation emails arrive within 10 seconds.",
+          "start": 57,
+          "end": 167,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-16",
+      "category_tag": "vague_technical",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "SaaS platform",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "SaaS",
+          "start": 45,
+          "end": 49,
+          "origin": "rule"
+        },
+        {
+          "field": "performance_target",
+          "title": "Vague term: \u201chigh-performance\u201d",
+          "value": "high-performance",
+          "category": "unclear",
+          "quote": "high-performance",
+          "start": 10,
+          "end": 26,
+          "origin": "rule"
+        },
+        {
+          "field": "performance_target",
+          "title": "Vague term: \u201cscalable\u201d",
+          "value": "scalable",
+          "category": "unclear",
+          "quote": "scalable",
+          "start": 36,
+          "end": 44,
+          "origin": "rule"
+        },
+        {
+          "field": "security_requirements",
+          "title": "Vague term: \u201csecure\u201d",
+          "value": "secure",
+          "category": "unclear",
+          "quote": "secure",
+          "start": 28,
+          "end": 34,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-17",
+      "category_tag": "bare_no_vs_quantity",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 24,
+          "end": 31,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "5 pages",
+          "category": "confirmed",
+          "quote": "5 pages",
+          "start": 50,
+          "end": 57,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Online payments",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "online payments",
+          "start": 65,
+          "end": 80,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-18",
+      "category_tag": "ngo_donations",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 5,
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 60,000",
+          "category": "confirmed",
+          "quote": "Budget INR 60,000",
+          "start": 90,
+          "end": 107,
+          "origin": "rule"
+        },
+        {
+          "field": "payment_gateway",
+          "title": "Payment provider",
+          "value": "Stripe",
+          "category": "confirmed",
+          "quote": "Stripe",
+          "start": 82,
+          "end": 88,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Online payments",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "Stripe",
+          "start": 82,
+          "end": 88,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Subscriptions",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "subscriptions",
+          "start": 62,
+          "end": 75,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 19,
+          "end": 26,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-19",
+      "category_tag": "real_estate",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Admin dashboard",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "admin dashboard",
+          "start": 61,
+          "end": 76,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Mobile support",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "mobile support",
+          "start": 103,
+          "end": 117,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 29,
+          "end": 36,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "admin_scope",
+          "title": "Admin dashboard scope",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "mobile_platform",
+          "title": "Mobile support scope",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-20",
+      "category_tag": "edtech_conditional",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 3,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Subscriptions",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "subscriptions",
+          "start": 75,
+          "end": 88,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Mobile app",
+          "value": "Possible future feature, not confirmed",
+          "category": "unclear",
+          "quote": "mobile app",
+          "start": 129,
+          "end": 139,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-21",
+      "category_tag": "erp_integration",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Analytics",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "internal dashboard",
+          "start": 11,
+          "end": 29,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Third-party API",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "API integration",
+          "start": 74,
+          "end": 89,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "website",
+          "start": 121,
+          "end": 128,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-22",
+      "category_tag": "explicit_deliverables",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 3,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Contact form",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "contact form",
+          "start": 104,
+          "end": 116,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Home page",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "home page",
+          "start": 59,
+          "end": 68,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 8,
+          "end": 15,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-23",
+      "category_tag": "trailing_negation",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Checkout flow",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "checkout",
+          "start": 49,
+          "end": 57,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "E-commerce store",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "online store",
+          "start": 9,
+          "end": 21,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Inventory management",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "Inventory",
+          "start": 59,
+          "end": 68,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Product catalogue",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "catalogue",
+          "start": 35,
+          "end": 44,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-24",
+      "category_tag": "non_website_ml",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 150,000",
+          "category": "confirmed",
+          "quote": "Budget is INR 1.5 lakh",
+          "start": 100,
+          "end": 122,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Notifications",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "email alerts",
+          "start": 86,
+          "end": 98,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-25",
+      "category_tag": "preferably_optional",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 3,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Booking system",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "booking",
+          "start": 15,
+          "end": 22,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 23,
+          "end": 30,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-26",
+      "category_tag": "simple_clear",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 6,
+      "extracted_count": 5,
+      "tp": 5,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 15,000",
+          "category": "confirmed",
+          "quote": "Budget INR 15,000",
+          "start": 77,
+          "end": 94,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Contact form",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "contact form",
+          "start": 63,
+          "end": 75,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "within 10 days from approval",
+          "category": "confirmed",
+          "quote": "within 10 days from approval",
+          "start": 105,
+          "end": 133,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Home page",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "home page",
+          "start": 49,
+          "end": 58,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Website",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "website",
+          "start": 15,
+          "end": 22,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-27",
+      "category_tag": "vague_usability",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 5,
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "Booking system",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "booking",
+          "start": 44,
+          "end": 51,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Vague term: \u201cintuitive\u201d",
+          "value": "intuitive",
+          "category": "unclear",
+          "quote": "intuitive",
+          "start": 24,
+          "end": 33,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Vague term: \u201cseamless\u201d",
+          "value": "seamless",
+          "category": "unclear",
+          "quote": "seamless",
+          "start": 35,
+          "end": 43,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Vague term: \u201csoon\u201d",
+          "value": "soon",
+          "category": "unclear",
+          "quote": "soon",
+          "start": 90,
+          "end": 94,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Vague term: \u201cuser-friendly\u201d",
+          "value": "user-friendly",
+          "category": "unclear",
+          "quote": "user-friendly",
+          "start": 9,
+          "end": 22,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-28",
+      "category_tag": "mixed_clauses",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 4,
+      "extracted_count": 4,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "feature",
+          "title": "E-commerce store",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "e-commerce",
+          "start": 11,
+          "end": 21,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Product catalogue",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "catalogue",
+          "start": 41,
+          "end": 50,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Live order tracking",
+          "value": "Possible future feature, not confirmed",
+          "category": "unclear",
+          "quote": "live order tracking",
+          "start": 72,
+          "end": 91,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Blog",
+          "value": "Explicitly excluded by the client",
+          "category": "excluded",
+          "quote": "blog",
+          "start": 116,
+          "end": 120,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-29",
+      "category_tag": "hosting_client_vercel",
+      "elapsed_s": 0.001,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 5,
+      "extracted_count": 6,
+      "tp": 5,
+      "fp": 1,
+      "fn": 0,
+      "findings": [
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "INR 25,000",
+          "category": "confirmed",
+          "quote": "Budget 25k",
+          "start": 109,
+          "end": 119,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "Landing page",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "landing page",
+          "start": 13,
+          "end": 25,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "SaaS platform",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "SaaS",
+          "start": 8,
+          "end": 12,
+          "origin": "rule"
+        },
+        {
+          "field": "feature",
+          "title": "User accounts",
+          "value": "Requested",
+          "category": "confirmed",
+          "quote": "signup",
+          "start": 42,
+          "end": 48,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "Client",
+          "category": "confirmed",
+          "quote": "We will host it on Vercel and provide all text and images.",
+          "start": 50,
+          "end": 108,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "Client",
+          "category": "confirmed",
+          "quote": "We will host it on Vercel and provide all text and images.",
+          "start": 50,
+          "end": 108,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "page_count",
+          "title": "Page count",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    },
+    {
+      "id": "eval-30",
+      "category_tag": "minimal_ambiguous",
+      "elapsed_s": 0.0,
+      "diagnostic": {
+        "engine": "rules",
+        "model": "rules-engine",
+        "ai_status": "not_configured",
+        "ai_detail": "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis.",
+        "ai_returned": 0,
+        "ai_accepted": 0,
+        "ai_rejected_quote": 0,
+        "ai_downgraded": 0,
+        "ai_duplicate": 0
+      },
+      "expected_count": 3,
+      "extracted_count": 2,
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "findings": [
+        {
+          "field": "design_direction",
+          "title": "Vague term: \u201cclean\u201d",
+          "value": "clean",
+          "category": "unclear",
+          "quote": "clean",
+          "start": 29,
+          "end": 34,
+          "origin": "rule"
+        },
+        {
+          "field": "design_direction",
+          "title": "Vague term: \u201cprofessional\u201d",
+          "value": "professional",
+          "category": "unclear",
+          "quote": "professional",
+          "start": 39,
+          "end": 51,
+          "origin": "rule"
+        },
+        {
+          "field": "acceptance_criteria",
+          "title": "Acceptance criteria",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "budget",
+          "title": "Client budget",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "content_ownership",
+          "title": "Content ownership",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "definition_of_done",
+          "title": "Definition of done",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "deadline",
+          "title": "Delivery deadline",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        },
+        {
+          "field": "hosting",
+          "title": "Hosting and domain",
+          "value": "",
+          "category": "missing",
+          "quote": "",
+          "start": -1,
+          "end": -1,
+          "origin": "rule"
+        }
+      ]
+    }
+  ]
+}
