@@ -146,13 +146,21 @@ def review_and_filter(
     context: str = "",
     use_ai: bool = True,
 ) -> tuple[list[dict], dict]:
-    """Batch-review candidate questions with AI and validate every decision in code.
+    """Batch-review candidate clarification questions with AI and validate every decision in code.
 
-    Each candidate may carry an optional `id` (defaults to C1..Cn).
-    Never drops protected unresolved questions without valid source evidence.
-    On AI failure or invalid output, keeps the deterministic candidates as-is.
+    Supports both dict (`{"reviews": ..., "added_questions": ...}`) and legacy list
+    responses from `ai.review_questions`. Never drops protected unresolved questions
+    without valid source evidence. On AI failure or invalid output, keeps the
+    deterministic candidates as-is.
     """
-    diag = {"review_status": "skipped", "kept": len(candidates), "dropped": 0, "rewritten": 0}
+    diag: dict = {
+        "review_status": "skipped",
+        "kept": len(candidates),
+        "dropped": 0,
+        "rewritten": 0,
+        "added": 0,
+        "details": [],
+    }
     if not candidates or not use_ai or not ai.is_configured():
         return candidates, diag
 
@@ -171,14 +179,22 @@ def review_and_filter(
         by_id[cid] = cand
 
     try:
-        raw_reviews = ai.review_questions(tagged, client_text, context=context)
+        raw = ai.review_questions(tagged, client_text, context=context)
     except Exception:
         diag["review_status"] = "fallback"
         return candidates, diag
 
-    if not isinstance(raw_reviews, list):
+    if isinstance(raw, list):
+        raw_reviews = raw
+        raw_added: list[dict] = []
+    elif isinstance(raw, dict) and isinstance(raw.get("reviews"), list):
+        raw_reviews = raw["reviews"]
+        raw_added = raw.get("added_questions") if isinstance(raw.get("added_questions"), list) else []
+    else:
         diag["review_status"] = "fallback"
         return candidates, diag
+
+    evidence_haystack = client_text + ("\n" + context if context.strip() else "")
 
     reviews_by_id: dict[str, dict] = {}
     for rev in raw_reviews:
@@ -209,30 +225,37 @@ def review_and_filter(
 
         field = str(cand.get("field", "general"))
         ev_quote = str(rev.get("evidence_quote", "") or "").strip()
+        reason = _clean(str(rev.get("reason", "") or ""))[:240]
 
         if decision == "duplicate":
             dup_of = str(rev.get("duplicate_of", "") or "").strip()
             if dup_of in by_id and dup_of != cid and dup_of not in dropped_ids:
                 dropped_ids.add(cid)
                 diag["dropped"] += 1
+                diag["details"].append({"id": cid, "decision": "duplicate", "duplicate_of": dup_of, "reason": reason})
                 continue
             decision = "keep"
 
         if decision in {"already_answered", "not_applicable"}:
-            chk = validate_quote(client_text, ev_quote)
+            chk = validate_quote(evidence_haystack, ev_quote)
             if not chk.ok:
                 decision = "keep"
             elif decision == "not_applicable" and field in PROTECTED_FIELDS:
-                # Protected unresolved decisions can only be dismissed if explicitly negated.
-                if classify_modifier(client_text, chk.start, chk.end) != "negated":
+                if classify_modifier(evidence_haystack, chk.start, chk.end) != "negated":
                     decision = "keep"
             elif decision == "already_answered":
-                if not supports_claim(field, field, cand.get("text", ""), client_text[chk.start:chk.end]):
+                q_text = cand.get("text", "")
+                matched_quote = evidence_haystack[chk.start:chk.end]
+                if not supports_claim(field, field, q_text, matched_quote):
                     decision = "keep"
 
             if decision in {"already_answered", "not_applicable"}:
                 dropped_ids.add(cid)
                 diag["dropped"] += 1
+                diag["details"].append({
+                    "id": cid, "decision": decision, "reason": reason,
+                    "evidence_quote": evidence_haystack[chk.start:chk.end],
+                })
                 continue
 
         updated = dict(cand)
@@ -242,9 +265,93 @@ def review_and_filter(
             if 8 <= len(new_text) <= 400:
                 updated["text"] = new_text
                 diag["rewritten"] += 1
+                diag["details"].append({"id": cid, "decision": "rewrite", "priority": prio, "reason": reason})
+            else:
+                decision = "keep"
+        if decision == "keep":
+            diag["details"].append({"id": cid, "decision": "keep", "priority": prio, "reason": reason})
         kept.append(updated)
+
+    # Validate AI-added grounded questions (max 3).
+    seen_texts = {_clean(q.get("text", "")).lower() for q in kept}
+    added_count = 0
+    for item in raw_added:
+        if added_count >= 3 or not isinstance(item, dict):
+            break
+        q_text = _clean(str(item.get("text", "") or ""))
+        if not (10 <= len(q_text) <= 400):
+            continue
+        if q_text.lower() in seen_texts:
+            continue
+        ev_quote = str(item.get("evidence_quote", "") or "").strip()
+        chk = validate_quote(client_text, ev_quote)
+        if not chk.ok:
+            continue
+        field = _clean(str(item.get("field", "scope") or "scope")).lower().replace(" ", "_")[:48]
+        try:
+            prio = max(1, min(5, int(item.get("priority", 4))))
+        except (TypeError, ValueError):
+            prio = 4
+        kept.append({
+            "text": q_text,
+            "field": field or "scope",
+            "priority": prio,
+            "requirement_title": _clean(str(item.get("reason", "") or ""))[:120],
+            "requirement_quote": client_text[chk.start:chk.end],
+        })
+        seen_texts.add(q_text.lower())
+        added_count += 1
+        diag["added"] += 1
+        diag["details"].append({
+            "id": f"ADD{added_count}", "decision": "added", "priority": prio,
+            "reason": _clean(str(item.get("reason", "") or ""))[:240],
+            "evidence_quote": client_text[chk.start:chk.end],
+        })
 
     kept.sort(key=lambda q: (-int(q.get("priority", 3)), q.get("text", "")))
     diag["review_status"] = "ok"
     diag["kept"] = len(kept)
     return kept, diag
+
+
+def match_reply_answers(open_questions: list[dict], reply_text: str, context: str = "") -> dict[str, tuple[str, str]]:
+    """Use batched AI review to match a follow-up reply to still-open questions.
+
+    Returns {question_id: (answer_summary, exact_quote_from_reply)} only when
+    `evidence_quote` is an exact substring of `reply_text` and supports the question.
+    """
+    if not open_questions or not reply_text.strip() or not ai.is_configured():
+        return {}
+    tagged = [
+        {
+            "id": str(q["id"]),
+            "field": q.get("field", "general"),
+            "text": q.get("text", ""),
+            "default_priority": int(q.get("priority", 3)),
+            "status": "open",
+        }
+        for q in open_questions
+    ]
+    try:
+        raw = ai.review_questions(tagged, reply_text, context=context)
+    except Exception:
+        return {}
+    reviews = raw if isinstance(raw, list) else (raw.get("reviews", []) if isinstance(raw, dict) else [])
+    by_id = {str(q["id"]): q for q in open_questions}
+    matched: dict[str, tuple[str, str]] = {}
+    for rev in reviews:
+        if not isinstance(rev, dict):
+            continue
+        qid = str(rev.get("id", "")).strip()
+        if qid not in by_id:
+            continue
+        if str(rev.get("decision", "")).strip().lower() != "already_answered":
+            continue
+        ev_quote = str(rev.get("evidence_quote", "") or "").strip()
+        chk = validate_quote(reply_text, ev_quote)
+        if not chk.ok:
+            continue
+        exact_q = reply_text[chk.start:chk.end]
+        reason = _clean(str(rev.get("reason", "") or ""))[:300]
+        matched[qid] = (exact_q if len(exact_q) <= 220 else (reason or exact_q[:220]), exact_q)
+    return matched

@@ -182,16 +182,17 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
         raise AIUnavailable("AI returned an unusable response") from exc
 
 
-QUESTION_REVIEW_SYSTEM = """You review candidate clarification questions for a software project brief.
-For each candidate question ID, return:
+QUESTION_REVIEW_SYSTEM = """You review candidate clarification questions for a software project brief against the full client request, replies, and confirmed scope.
+For each candidate question ID in `reviews`, return:
 - decision: "keep" | "rewrite" | "duplicate" | "already_answered" | "not_applicable"
-- priority: integer 1..5 (5 = blocks scope, price, or delivery; 4 = high impact on core features/pages; 3 = medium design/hosting/platform detail; 2 = low/nice-to-know; 1 = cosmetic)
+- priority: integer 1..5 (5 = blocks scope, cost, or delivery; 4 = high impact on core features/pages/uncertainties; 3 = medium design/hosting/platform detail; 2 = low/nice-to-know; 1 = cosmetic)
 - reason: short explanation (1 sentence)
-- rewritten_text: clear, client-ready question if decision is "rewrite"
+- rewritten_text: clear, project-specific question if decision is "rewrite"
 - duplicate_of: matching candidate ID if decision is "duplicate"
-- evidence_quote: exact character-for-character substring from the client text proving it is already_answered or not_applicable (required for those two decisions).
+- evidence_quote: exact character-for-character substring from <client_text> or <context> proving it is already_answered or not_applicable (required for those two decisions).
 
-Never mark unresolved budget, deadline, scope, or acceptance questions as not_applicable unless the client text explicitly excluded them."""
+In `added_questions`, you may add up to 3 important project-specific questions that the candidate list missed, ONLY when grounded in a specific gap in <client_text> (with an exact `evidence_quote` from <client_text>). Phrase each question around the actual project and the decision the answer would change. Never invent unrelated features.
+Never mark unresolved budget, deadline, scope, or acceptance questions as not_applicable unless explicitly excluded."""
 
 QUESTION_REVIEW_SCHEMA = {
     "type": "OBJECT",
@@ -211,7 +212,21 @@ QUESTION_REVIEW_SCHEMA = {
                 },
                 "required": ["id", "decision", "priority", "reason"],
             },
-        }
+        },
+        "added_questions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "text": {"type": "STRING"},
+                    "field": {"type": "STRING"},
+                    "priority": {"type": "INTEGER"},
+                    "reason": {"type": "STRING"},
+                    "evidence_quote": {"type": "STRING"},
+                },
+                "required": ["text", "field", "priority", "reason", "evidence_quote"],
+            },
+        },
     },
     "required": ["reviews"],
 }
@@ -244,10 +259,10 @@ def extract_requirements(text: str, context: str = "") -> list[dict]:
     return _extract_gemini(text, context=context) if context else _extract_gemini(text)
 
 
-def review_questions(candidates: list[dict], client_text: str, context: str = "") -> list[dict]:
+def review_questions(candidates: list[dict], client_text: str, context: str = "") -> dict:
     """Batch-review candidate clarification questions in one AI call. Raises AIUnavailable."""
     if not candidates:
-        return []
+        return {"reviews": [], "added_questions": []}
     user_prompt = (
         "Review these candidate clarification questions against the client text and project context.\n\n"
         "<client_text>\n" + client_text[: settings.max_ai_input_chars] + "\n</client_text>\n\n"
@@ -259,6 +274,10 @@ def review_questions(candidates: list[dict], client_text: str, context: str = ""
         QUESTION_REVIEW_SYSTEM, user_prompt, "question_reviews", QUESTION_REVIEW_SCHEMA, max_tokens=2048
     )
     reviews = parsed.get("reviews", [])
+    added = parsed.get("added_questions", [])
     if not isinstance(reviews, list):
         raise AIUnavailable("AI returned an unexpected shape for question review")
-    return [r for r in reviews if isinstance(r, dict)]
+    return {
+        "reviews": [r for r in reviews if isinstance(r, dict)],
+        "added_questions": [a for a in (added if isinstance(added, list) else []) if isinstance(a, dict)],
+    }

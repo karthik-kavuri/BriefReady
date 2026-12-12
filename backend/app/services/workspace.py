@@ -94,6 +94,21 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     if not text:
         raise ValueError("The request cannot be empty.")
 
+    prev_snap = db.scalars(
+        select(RequestSnapshot).where(RequestSnapshot.project_id == project.id).order_by(RequestSnapshot.seq.desc())
+    ).first()
+    unchanged_reanalyze = (
+        origin == "reanalyze"
+        and prev_snap is not None
+        and prev_snap.text.strip() == text
+        and project.analysis_state == "done"
+    )
+    existing_open_before = db.scalars(
+        select(Question).where(
+            Question.project_id == project.id, Question.status != "answered", Question.origin != "manual"
+        )
+    ).all() if unchanged_reanalyze else []
+
     snapshot = RequestSnapshot(
         project_id=project.id,
         seq=_next_seq(db, RequestSnapshot, project.id),
@@ -118,10 +133,14 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     ).all()
     answered_fields = {_norm(q.field) for q in answered}
 
-    db.query(Question).filter(
-        Question.project_id == project.id, Question.status != "answered",
-        Question.origin != "manual",
-    ).delete(synchronize_session=False)
+    keep_existing_questions = bool(
+        unchanged_reanalyze and existing_open_before and diag.get("ai_status") == "ok"
+    )
+    if not keep_existing_questions:
+        db.query(Question).filter(
+            Question.project_id == project.id, Question.status != "answered",
+            Question.origin != "manual",
+        ).delete(synchronize_session=False)
     # Keep historical evidence and later client answers when the original changes.
     db.query(Requirement).filter(
         Requirement.project_id == project.id,
@@ -163,25 +182,34 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             existing_deliverables.add(_norm(f.title))
 
     # Questions (generated from merged findings, then batched through AI review & code validation)
-    existing_texts = {_norm(q.text) for q in answered}
-    candidates = [
-        spec for spec in question_service.generate(ex)
-        if _norm(spec["text"]) not in existing_texts and _norm(spec["field"]) not in answered_fields
-    ]
-    reviewed, _qdiag = question_service.review_and_filter(candidates, text, use_ai=use_ai)
-    code_no = db.scalar(select(func.count(Question.id)).where(Question.project_id == project.id)) or 0
-    for spec in reviewed:
-        if _norm(spec["text"]) in existing_texts or _norm(spec["field"]) in answered_fields:
-            continue
-        code_no += 1
-        db.add(Question(
-            project_id=project.id,
-            code=f"Q{code_no}",
-            text=spec["text"],
-            field=spec["field"],
-            priority=spec["priority"],
-            origin="hybrid",
-        ))
+    if not keep_existing_questions:
+        existing_texts = {_norm(q.text) for q in answered}
+        candidates = [
+            spec for spec in question_service.generate(ex)
+            if _norm(spec["text"]) not in existing_texts and _norm(spec["field"]) not in answered_fields
+        ]
+        replies_ctx = _build_reply_context(db, project)
+        reviewed, qdiag = question_service.review_and_filter(
+            candidates, text, context=replies_ctx,
+            use_ai=use_ai and diag.get("ai_status") != "failed",
+        )
+        diag["question_review"] = qdiag
+        code_no = db.scalar(select(func.count(Question.id)).where(Question.project_id == project.id)) or 0
+        for spec in reviewed:
+            if _norm(spec["text"]) in existing_texts:
+                continue
+            code_no += 1
+            db.add(Question(
+                project_id=project.id,
+                code=f"Q{code_no}",
+                text=spec["text"],
+                field=spec["field"],
+                priority=spec["priority"],
+                origin="hybrid",
+            ))
+            existing_texts.add(_norm(spec["text"]))
+    else:
+        diag["question_review"] = {"review_status": "preserved_unchanged", "kept": len(existing_open_before)}
 
     if ex.budget_paise is not None and project.budget_source != "manual" and "budget" not in answered_fields:
         project.client_budget_paise = ex.budget_paise
@@ -397,6 +425,22 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         q.answer_response_id = response.id
         q.answered_at = _now()
         answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
+
+    still_open = [q for q in open_questions if q.status == "open" and not q.dismissed]
+    if still_open and use_ai:
+        ai_matches = question_service.match_reply_answers(
+            [{"id": q.id, "field": q.field, "text": q.text, "priority": q.priority} for q in still_open],
+            text, context=context,
+        )
+        for q in still_open:
+            if q.id in ai_matches:
+                value, quote = ai_matches[q.id]
+                q.status = "answered"
+                q.answer = value
+                q.answer_quote = quote
+                q.answer_response_id = response.id
+                q.answered_at = _now()
+                answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
 
     # A first stated budget becomes the project budget.
     if ex.budget_paise and not project.client_budget_paise:

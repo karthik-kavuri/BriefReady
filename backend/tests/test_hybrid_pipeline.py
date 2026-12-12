@@ -210,3 +210,93 @@ def test_monday_conditional_and_confirmed_launch_targets(client):
     dl3 = [x for x in p3["requirements"] if x["field"] == "deadline"]
     assert any(x["category"] == "confirmed" and x["value"] == "January 15, 2027" for x in dl3)
     assert any(x["category"] == "unclear" and "Monday" in x["value"] and "if photos arrive" in x["value"] for x in dl3)
+
+
+def test_clarification_ai_added_reply_match_and_unchanged_rerun(client, monkeypatch):
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        ai,
+        "extract_requirements",
+        lambda text, context="": [
+            {"title": "Document upload capability", "field": "feature", "category": "unclear", "quote": "upload documents"},
+        ],
+    )
+    monkeypatch.setattr(
+        ai,
+        "review_questions",
+        lambda cands, text, context="": {
+            "reviews": [
+                {"id": c["id"], "decision": "keep", "priority": c["default_priority"], "reason": "Open gap."}
+                for c in cands
+            ],
+            "added_questions": [
+                {
+                    "text": "Where should submitted parent applications be stored or sent?",
+                    "field": "integrations",
+                    "priority": 5,
+                    "reason": "Application destination affects architecture.",
+                    "evidence_quote": "Parents will submit applications.",
+                },
+                {
+                    "text": "Fabricated question with fake quote?",
+                    "field": "other",
+                    "priority": 5,
+                    "reason": "Should be rejected.",
+                    "evidence_quote": "nonexistent substring",
+                },
+            ],
+        },
+    )
+
+    r = client.post(
+        "/api/projects",
+        json={"request_text": "Build a school admissions site. Parents will submit applications. We haven’t decided whether they should upload documents."},
+    )
+    assert r.status_code == 201
+    p = r.json()
+    pid = p["id"]
+    q_texts = [q["text"] for q in p["questions"]]
+    assert "Where should submitted parent applications be stored or sent?" in q_texts
+    assert "Fabricated question with fake quote?" not in q_texts
+
+    # Reply answers the document upload question via match_reply_answers
+    monkeypatch.setattr(
+        ai,
+        "review_questions",
+        lambda cands, text, context="": {
+            "reviews": [
+                {
+                    "id": c["id"],
+                    "decision": "already_answered" if "Document upload" in c["text"] else "keep",
+                    "priority": c["default_priority"],
+                    "reason": "Client excluded document uploads.",
+                    "evidence_quote": "No document uploads; collect only names and contact details." if "Document upload" in c["text"] else "",
+                }
+                for c in cands
+            ],
+            "added_questions": [],
+        },
+    )
+    r_rep = client.post(
+        f"/api/projects/{pid}/responses",
+        json={"text": "No document uploads; collect only names and contact details."},
+    )
+    assert r_rep.status_code == 201
+    ws = r_rep.json()["project"]
+    open_after = [q for q in ws["questions"] if q["status"] == "open"]
+    assert not any("Document upload" in q["text"] for q in open_after)
+    assert any("Document upload" in a["text"] for a in r_rep.json()["answered"])
+
+    # Re-run without changing input -> preserves existing questions
+    r_same = client.post(f"/api/projects/{pid}/reanalyze")
+    assert r_same.status_code == 200
+    assert r_same.json()["diagnostic"]["question_review"]["review_status"] == "preserved_unchanged"
+    assert [q["text"] for q in r_same.json()["questions"] if q["status"] == "open"] == [q["text"] for q in open_after]
+
+    # Simulate AI failure on re-run -> fallback keeps essential unanswered questions without duplicates
+    monkeypatch.setattr(ai, "extract_requirements", lambda *a, **kw: (_ for _ in ()).throw(ai.AIUnavailable("outage")))
+    r_fail = client.post(f"/api/projects/{pid}/reanalyze")
+    assert r_fail.status_code == 200
+    fb_open = [q for q in r_fail.json()["questions"] if q["status"] == "open"]
+    assert len(fb_open) == len({q["text"] for q in fb_open})
+    assert {"budget", "deadline", "acceptance_criteria"} <= {q["field"] for q in fb_open}
