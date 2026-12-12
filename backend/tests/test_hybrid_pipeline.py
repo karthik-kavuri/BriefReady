@@ -177,3 +177,36 @@ def test_question_review_fallback_and_protected_dismissal_guard(monkeypatch):
     kept2, diag2 = questions.review_and_filter(cands, "Build a website.")
     assert diag2["review_status"] == "ok"
     assert any(q["id"] == "C1" for q in kept2)
+
+
+def test_monday_conditional_and_confirmed_launch_targets(client):
+    # 1. Conditional Monday -> conditional launch target, no confirmed deadline
+    r1 = client.post("/api/projects", json={"request_text": "Launch Monday if photos arrive"})
+    assert r1.status_code == 201
+    p1 = r1.json()
+    assert p1["brief"]["sections"]["deadline"] == "To be confirmed"
+    assert any("Monday" in d and "if photos arrive" in d for d in p1["brief"]["sections"]["outstanding_decisions"])
+    dl1 = [x for x in p1["requirements"] if x["field"] == "deadline"]
+    assert len(dl1) == 1 and dl1[0]["category"] == "unclear"
+    assert "Monday" in dl1[0]["value"] and "if photos arrive" in dl1[0]["value"]
+
+    # 2. Plain Launch Monday -> confirmed Monday
+    r2 = client.post("/api/projects", json={"request_text": "Launch Monday"})
+    assert r2.status_code == 201
+    p2 = r2.json()
+    assert p2["brief"]["sections"]["deadline"] == "Launch Monday"
+    dl2 = [x for x in p2["requirements"] if x["field"] == "deadline"]
+    assert len(dl2) == 1 and dl2[0]["category"] == "confirmed"
+
+    # 3. Confirmed delivery deadline + separate conditional launch target
+    r3 = client.post(
+        "/api/projects",
+        json={"request_text": "Delivery deadline: January 15, 2027. Launch Monday if photos arrive."},
+    )
+    assert r3.status_code == 201
+    p3 = r3.json()
+    assert p3["brief"]["sections"]["deadline"] == "January 15, 2027"
+    assert any("Monday" in d and "if photos arrive" in d for d in p3["brief"]["sections"]["outstanding_decisions"])
+    dl3 = [x for x in p3["requirements"] if x["field"] == "deadline"]
+    assert any(x["category"] == "confirmed" and x["value"] == "January 15, 2027" for x in dl3)
+    assert any(x["category"] == "unclear" and "Monday" in x["value"] and "if photos arrive" in x["value"] for x in dl3)

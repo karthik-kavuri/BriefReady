@@ -203,6 +203,7 @@ _SYNONYM_GROUPS: list[set[str]] = [
     {"search", "searchable", "lookup"}, {"quizzes", "quiz"},
     {"available", "have", "exists", "existing"},
     {"recognition", "recognize"}, {"predict", "predicts", "prediction", "predictive"},
+    {"deadline", "launch", "date", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"},
 ]
 
 

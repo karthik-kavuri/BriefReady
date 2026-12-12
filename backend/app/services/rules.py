@@ -127,6 +127,7 @@ MONTH_RE = (
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
     r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)"
 )
+WEEKDAY_RE = r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
 
 DEADLINE_PATTERNS = [
     re.compile(r"within\s+(\d+)\s*(day|week|month)s?\s+(?:from|after|of)\s+approval", re.I),
@@ -137,6 +138,7 @@ DEADLINE_PATTERNS = [
     re.compile(rf"by\s+([0-9]{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH_RE}(?:,?\s+\d{{4}})?)", re.I),
     re.compile(rf"\b({MONTH_RE}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?)\b", re.I),
     re.compile(rf"\b([0-9]{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH_RE}(?:,?\s+\d{{4}})?)\b", re.I),
+    re.compile(rf"(?:by|on|before|launch|deliver(?:y)?|complete|go[- ]live|live|ready)\s+(?:on\s+|by\s+)?({WEEKDAY_RE})\b", re.I),
     re.compile(r"by\s+(end of (?:the )?(?:month|week|quarter|year))", re.I),
     re.compile(r"(next (?:week|month|quarter))", re.I),
     re.compile(r"(end of (?:the )?(?:month|week|quarter))", re.I),
@@ -469,29 +471,72 @@ def extract(text: str) -> Extraction:
         seen["budget"] = _missing("budget", "Client budget", "No amount is stated anywhere in the request.")
 
     # ---- deadline -----------------------------------------------------
-    deadline_value = ""
-    deadline_quote = ""
-    for pattern in DEADLINE_PATTERNS:
-        m = pattern.search(text)
-        if m:
-            deadline_value = m.group(0).strip()
-            deadline_quote = m.group(0).strip()
-            break
-    if deadline_value:
-        ex.deadline_text = deadline_value
-        ex.deadline_quote = deadline_quote
-        start = text.find(deadline_quote)
-        seen["deadline"] = Finding(
-            field="deadline", title="Delivery deadline",
-            value=deadline_value, category="confirmed",
-            quote=deadline_quote, start=start, end=start + len(deadline_quote),
-            explanation="Deadline stated in the request.", confidence=0.85,
-        )
-        modifier = classify_modifier(text, start, start + len(deadline_quote))
-        if modifier != "plain":
-            seen["deadline"].category = "excluded" if modifier == "negated" else "unclear"
+    raw_date_spans = sorted({
+        (m.start(), m.end(), m.group(0).strip(), (m.group(1) if m.lastindex else m.group(0)).strip())
+        for pattern in DEADLINE_PATTERNS for m in pattern.finditer(text)
+    })
+    dates = [row for row in raw_date_spans if not any(
+        other[0] <= row[0] and other[1] >= row[1] and other[:2] != row[:2]
+        for other in raw_date_spans
+    )]
+    plain_dates = []
+    cond_dates = []
+    for d_start, d_end, d_quote, d_core in dates:
+        mod = classify_modifier(text, d_start, d_end)
+        if mod == "plain":
+            plain_dates.append((d_start, d_end, d_quote, d_core))
+        else:
+            cond_dates.append((d_start, d_end, d_quote, d_core, mod))
+
+    if plain_dates:
+        distinct_plain = {re.sub(r"^(?:by|on|before)\s+", "", q.lower()) for _, _, q, _ in plain_dates}
+        if len(distinct_plain) > 1:
+            first = min(row[0] for row in plain_dates)
+            last = max(row[1] for row in plain_dates)
             ex.deadline_text = ""
-        # A date and a vague word can coexist; the date is the evidence.
+            ex.deadline_quote = text[first:last]
+            seen["deadline"] = Finding(
+                field="deadline", title="Conflicting deadlines", value="Needs confirmation",
+                category="unclear", quote=text[first:last], start=first, end=last,
+                explanation="Conflicting delivery dates are stated. Confirm which date applies.",
+                confidence=0.95, priority=5,
+            )
+        else:
+            d_start, d_end, d_quote, _d_core = plain_dates[0]
+            ex.deadline_text = d_quote
+            ex.deadline_quote = d_quote
+            seen["deadline"] = Finding(
+                field="deadline", title="Delivery deadline",
+                value=d_quote, category="confirmed",
+                quote=d_quote, start=d_start, end=d_end,
+                explanation="Deadline stated in the request.", confidence=0.85,
+            )
+        seen.pop("vague:quickly", None)
+
+    for idx_c, (d_start, d_end, d_quote, d_core, mod) in enumerate(cond_dates):
+        s_start, s_end = _sentence_bounds(text, d_start, d_end)
+        sent_raw = text[s_start:s_end]
+        lead = len(sent_raw) - len(sent_raw.lstrip())
+        full_quote = sent_raw.strip()
+        q_start = s_start + lead
+        q_end = q_start + len(full_quote)
+        # Preserve both target (e.g. "Monday") and condition (e.g. "if photos arrive").
+        cond_match = re.search(r"\b(?:only\s+if|if|provided\s+(?:that)?|assuming|unless|subject\s+to)\b[^.!?\n]*", full_quote, re.I)
+        cond_tail = cond_match.group(0).strip().rstrip(".!?") if cond_match else ""
+        label_val = f"{d_core} ({cond_tail})" if cond_tail else full_quote
+        target_key = "deadline" if ("deadline" not in seen and idx_c == 0) else f"conditional_launch_{idx_c}"
+        seen[target_key] = Finding(
+            field="deadline",
+            title=f"Conditional launch target: {label_val}",
+            value=label_val,
+            category="excluded" if mod == "negated" else "unclear",
+            quote=full_quote,
+            start=q_start,
+            end=q_end,
+            explanation=f"The launch target ({label_val}) depends on a condition and is not a confirmed deadline.",
+            confidence=0.8,
+            priority=4,
+        )
         seen.pop("vague:quickly", None)
 
     # ---- pages --------------------------------------------------------
@@ -596,7 +641,7 @@ def extract(text: str) -> Extraction:
             explanation="Acceptance criteria are stated in the request.", confidence=0.75,
         )
 
-    # Contradictory amounts or dates are decisions, not agreed facts.
+    # Contradictory amounts are decisions, not agreed facts. (Deadline conflicts are handled above.)
     if len({amount for amount, _, _ in budget_matches}) > 1:
         first = min(pos for _, _, pos in budget_matches)
         last = max(pos + len(quote) for _, quote, pos in budget_matches)
@@ -607,24 +652,6 @@ def extract(text: str) -> Extraction:
             field="budget", title="Conflicting budgets", value="Needs confirmation",
             category="unclear", quote=quote, start=first, end=last,
             explanation="Conflicting budget amounts are stated. Confirm the approved maximum before estimating.",
-            confidence=0.95, priority=5,
-        )
-    date_spans = sorted({(m.start(), m.end(), m.group().strip())
-                         for pattern in DEADLINE_PATTERNS for m in pattern.finditer(text)})
-    # Nested patterns describing the same date are one occurrence.
-    dates = [row for row in date_spans if not any(
-        other[0] <= row[0] and other[1] >= row[1] and other[:2] != row[:2]
-        for other in date_spans)]
-    distinct_dates = {re.sub(r"^(?:by|on|before)\s+", "", value.lower()) for _, _, value in dates}
-    if len(distinct_dates) > 1:
-        first = min(row[0] for row in dates)
-        last = max(row[1] for row in dates)
-        ex.deadline_text = ""
-        ex.deadline_quote = text[first:last]
-        seen["deadline"] = Finding(
-            field="deadline", title="Conflicting deadlines", value="Needs confirmation",
-            category="unclear", quote=text[first:last], start=first, end=last,
-            explanation="Conflicting delivery dates are stated. Confirm which date applies.",
             confidence=0.95, priority=5,
         )
 
