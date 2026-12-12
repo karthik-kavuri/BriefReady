@@ -19,6 +19,7 @@ export interface Requirement {
 
 export interface Question {
   id: string;
+  requirement_id?: string | null;
   code: string;
   text: string;
   field: string;

@@ -36,6 +36,20 @@ import {
 } from "@/components/bits";
 import { useToast } from "@/components/ui/toast";
 
+const fieldGroups: Record<string, string> = {
+  admin_scope: "Admin dashboard",
+  admin_access: "Admin dashboard",
+  payment_gateway: "Online payments",
+  refund_workflow: "Online payments",
+  failed_payments: "Online payments",
+  catalogue_upload: "Product catalogue",
+  product_variants: "Product catalogue",
+  notification_channels: "Notifications",
+  notification_events: "Notifications",
+  mobile_platform: "Mobile support",
+  mobile_testing: "Mobile support",
+};
+
 export function ClarificationTab({
   project,
   onChange,
@@ -63,6 +77,13 @@ export function ClarificationTab({
         .toLowerCase()
         .includes(scopeQuery.toLowerCase()),
   );
+  const requirements = new Map(project.requirements.map((r) => [r.id, r]));
+  const linkedRequirement = (q: Question) => q.requirement_id ? requirements.get(q.requirement_id) : undefined;
+  const groupFor = (q: Question) => {
+    const requirement = linkedRequirement(q);
+    return fieldGroups[q.field] ??
+      (requirement?.field === "feature" ? requirement.title : "Project-wide questions");
+  };
   const questions = project.questions
     .filter(
       (q) =>
@@ -71,7 +92,7 @@ export function ClarificationTab({
     .filter((q) => {
       const s = query.trim().toLowerCase();
       if (!s) return true;
-      return [q.text, q.answer, q.answer_quote, q.field, q.code]
+      return [q.text, q.answer, q.answer_quote, q.field, q.code, groupFor(q)]
         .join(" ")
         .toLowerCase()
         .includes(s);
@@ -81,9 +102,17 @@ export function ClarificationTab({
       return b.priority - a.priority;
     });
 
+  const groups = new Map<string, Question[]>();
+  for (const q of questions) {
+    const name = groupFor(q);
+    const group = groups.get(name);
+    if (group) group.push(q);
+    else groups.set(name, [q]);
+  }
+
   const unanswered = project.questions.filter(
     (q) => q.status === "open" && !q.dismissed,
-  );
+  ).sort((a, b) => b.priority - a.priority);
   const answered = project.questions.filter((q) => q.status === "answered");
 
   const submitResponse = async () => {
@@ -371,25 +400,38 @@ export function ClarificationTab({
           <EmptyState
             icon={CircleCheck}
             title={
-              query ? "No questions match that search" : "No open questions"
+              query ? "No questions match that search" : "No questions in this view"
             }
             description={
               query
                 ? "Try a different term."
-                : "Every decision in this project has an answer. Re-analyse the request if the client adds something new."
+                : "Try a different status or add a question."
             }
           />
         ) : (
-          <div className="space-y-1.5">
-            {questions.map((q) => (
-              <QuestionCard
-                key={q.id}
-                q={q}
-                open={!!open[q.id]}
-                onToggle={() => setOpen((o) => ({ ...o, [q.id]: !o[q.id] }))}
-                projectId={project.id}
-                onDone={onChange}
-              />
+          <div className="space-y-4">
+            {[...groups].map(([name, items]) => (
+              <section key={name} aria-label={name} className="rounded-xl border border-line bg-bg/40 p-3 sm:p-4">
+                <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h4 className="text-sm font-semibold text-ink">{name}</h4>
+                  <span className="text-xs text-muted">
+                    {items.filter((q) => q.status === "open").length} waiting · {items.filter((q) => q.status === "answered").length} answered
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {items.map((q) => (
+                    <QuestionCard
+                      key={q.id}
+                      q={q}
+                      sourceQuote={linkedRequirement(q)?.quote}
+                      open={!!open[q.id]}
+                      onToggle={() => setOpen((o) => ({ ...o, [q.id]: !o[q.id] }))}
+                      projectId={project.id}
+                      onDone={onChange}
+                    />
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         )}
@@ -637,12 +679,14 @@ function ScopeChangeCard({
 
 function QuestionCard({
   q,
+  sourceQuote,
   open,
   onToggle,
   projectId,
   onDone,
 }: {
   q: Question;
+  sourceQuote?: string;
   open: boolean;
   onToggle: () => void;
   projectId: string;
@@ -727,9 +771,6 @@ function QuestionCard({
                   />
                 ))}
               </span>
-              <span className="mono text-[12px] uppercase tracking-wider text-faint">
-                {q.field.replace(/_/g, " ")}
-              </span>
               {q.status === "answered" ? (
                 <Badge tone="accent">{q.answer || "Answered"}</Badge>
               ) : (
@@ -741,6 +782,7 @@ function QuestionCard({
       }
     >
       <div className="space-y-2.5">
+        {sourceQuote && <Evidence quote={sourceQuote} className="block" />}
         {q.answer ? (
           <div className="rounded-lg border border-accent/20 bg-accent/[0.04] p-2.5">
             <p className="text-[12px] uppercase tracking-wider text-accent/80">

@@ -42,6 +42,7 @@ def requirement(r: Requirement) -> dict:
 def question(q: Question) -> dict:
     return {
         "id": q.id,
+        "requirement_id": q.requirement_id,
         "code": q.code,
         "text": q.text,
         "field": q.field,

@@ -153,6 +153,29 @@ def test_explicit_vs_conditional_dates():
     assert ex2.deadline_text == ""
 
 
+def test_checklist_links_concrete_questions_to_requested_features(client, monkeypatch):
+    monkeypatch.setattr(ai, "is_configured", lambda: False)
+    request = (
+        "Build an online store where customers can browse products and use a shopping cart. "
+        "Add an admin dashboard and order tracking. No online payments. "
+        "Customers must create an account to place an order."
+    )
+    response = client.post("/api/projects", json={"request_text": request})
+    assert response.status_code == 201
+    project = response.json()
+    by_field = {q["field"]: q for q in project["questions"]}
+    requirements = {r["id"]: r for r in project["requirements"]}
+    for field, expected in {
+        "product_variants": "Product catalogue",
+        "admin_access": "Admin dashboard",
+        "tracking_updates": "Live order tracking",
+    }.items():
+        assert requirements[by_field[field]["requirement_id"]]["title"] == expected
+    assert "refund_workflow" not in by_field
+    assert "guest_checkout" not in by_field
+    assert "hand over" in by_field["definition_of_done"]["text"]
+
+
 def test_question_review_fallback_and_protected_dismissal_guard(monkeypatch):
     cands = [
         {"id": "C1", "field": "budget", "text": "What is the maximum budget?", "priority": 5, "status": "open"},

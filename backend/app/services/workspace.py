@@ -149,6 +149,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     ).update({"status": "superseded"}, synchronize_session=False)
     db.flush()
 
+    request_requirements = []
     for f in ex.findings:
         if _norm(f.field) in answered_fields and f.field != "feature":
             continue
@@ -167,6 +168,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             confidence=f.confidence,
         )
         db.add(req)
+        request_requirements.append(req)
     db.flush()
 
     reconcile_request_scope(db, project)
@@ -185,7 +187,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     if not keep_existing_questions:
         existing_texts = {_norm(q.text) for q in answered}
         candidates = [
-            spec for spec in question_service.generate(ex)
+            spec for spec in question_service.generate(ex, text)
             if _norm(spec["text"]) not in existing_texts and _norm(spec["field"]) not in answered_fields
         ]
         replies_ctx = _build_reply_context(db, project)
@@ -199,6 +201,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             if _norm(spec["text"]) in existing_texts:
                 continue
             code_no += 1
+            linked = question_service.source_requirement(spec, request_requirements)
             db.add(Question(
                 project_id=project.id,
                 code=f"Q{code_no}",
@@ -206,10 +209,33 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
                 field=spec["field"],
                 priority=spec["priority"],
                 origin="hybrid",
+                requirement_id=linked.id if linked else None,
             ))
             existing_texts.add(_norm(spec["text"]))
     else:
         diag["question_review"] = {"review_status": "preserved_unchanged", "kept": len(existing_open_before)}
+        # Bring older checklists up to date without regenerating their questions.
+        existing = db.scalars(select(Question).where(Question.project_id == project.id)).all()
+        for q in existing_open_before:
+            old_template = question_service.MISSING_LIBRARY.get(q.field)
+            if q.field in {"definition_of_done", "acceptance_criteria"} and old_template and q.text == old_template[0]:
+                q.text = question_service.TEMPLATES[q.field]
+        known_fields = {q.field for q in existing}
+        known_texts = {_norm(q.text) for q in existing}
+        code_no = len(existing)
+        for spec in question_service.generate(ex, text):
+            if not spec.get("feature_detail") or spec["field"] in known_fields or _norm(spec["text"]) in known_texts:
+                continue
+            linked = question_service.source_requirement(spec, request_requirements)
+            if not linked:
+                continue
+            code_no += 1
+            db.add(Question(
+                project_id=project.id, code=f"Q{code_no}", text=spec["text"],
+                field=spec["field"], priority=spec["priority"], origin="hybrid",
+                requirement_id=linked.id,
+            ))
+            known_fields.add(spec["field"])
 
     if ex.budget_paise is not None and project.budget_source != "manual" and "budget" not in answered_fields:
         project.client_budget_paise = ex.budget_paise
@@ -602,7 +628,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     active_confirmed_fields = {r.field for r in db.scalars(select(Requirement).where(
         Requirement.project_id == project.id, Requirement.status == "active", Requirement.category == "confirmed")).all()}
     reply_candidates: list[dict] = []
-    for spec in question_service.generate(ex):
+    for spec in question_service.generate(ex, text):
         if spec["field"] in answered_fields_now:
             continue
         if spec["field"] in active_confirmed_fields and spec["field"] not in uncertain_fields:

@@ -191,7 +191,8 @@ For each candidate question ID in `reviews`, return:
 - duplicate_of: matching candidate ID if decision is "duplicate"
 - evidence_quote: exact character-for-character substring from <client_text> or <context> proving it is already_answered or not_applicable (required for those two decisions).
 
-In `added_questions`, you may add up to 3 important project-specific questions that the candidate list missed, ONLY when grounded in a specific gap in <client_text> (with an exact `evidence_quote` from <client_text>). Phrase each question around the actual project and the decision the answer would change. Never invent unrelated features.
+In `added_questions`, add up to 6 distinct, useful questions grounded in a gap in <client_text>, each with an exact `evidence_quote` from that text. Look for decisions about what users can do, what happens when something fails, who provides what, and what to test before launch. Only ask about details relevant to the requested work. Do not re-ask answered decisions or suggest unrelated features.
+For every rewritten or added question, use plain language and ask about a concrete decision the client can answer. Prefer “What should we show you working before you sign off?” over jargon such as “acceptance criteria” or “definition of done”. Do not include assumed answers.
 Never mark unresolved budget, deadline, scope, or acceptance questions as not_applicable unless explicitly excluded."""
 
 QUESTION_REVIEW_SCHEMA = {
@@ -271,7 +272,7 @@ def review_questions(candidates: list[dict], client_text: str, context: str = ""
         user_prompt += "<context>\n" + context.strip()[:3000] + "\n</context>\n\n"
     user_prompt += "<candidates>\n" + json.dumps(candidates, ensure_ascii=False) + "\n</candidates>"
     parsed = _call_provider(
-        QUESTION_REVIEW_SYSTEM, user_prompt, "question_reviews", QUESTION_REVIEW_SCHEMA, max_tokens=2048
+        QUESTION_REVIEW_SYSTEM, user_prompt, "question_reviews", QUESTION_REVIEW_SCHEMA, max_tokens=4096
     )
     reviews = parsed.get("reviews", [])
     added = parsed.get("added_questions", [])
