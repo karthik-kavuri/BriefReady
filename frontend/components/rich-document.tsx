@@ -15,9 +15,11 @@ export function RichDocument({ document }: { document: JSONContent }) {
       }
       return <React.Fragment key={key}>{content}</React.Fragment>;
     }
-    if (node.type === "heading") return <h2 key={key}>{children}</h2>;
+    if (node.type === "heading") return node.attrs?.level === 1
+      ? <h1 key={key}>{children}</h1>
+      : <h2 key={key}>{children}</h2>;
     if (node.type === "bulletList") return <ul key={key}>{children}</ul>;
-    if (node.type === "orderedList") return <ol key={key}>{children}</ol>;
+    if (node.type === "orderedList") return <ol key={key} start={node.attrs?.start}>{children}</ol>;
     if (node.type === "listItem") return <li key={key}>{children}</li>;
     if (node.type === "blockquote")
       return <blockquote key={key}>{children}</blockquote>;
@@ -25,6 +27,10 @@ export function RichDocument({ document }: { document: JSONContent }) {
     if (node.type === "horizontalRule") return <hr key={key} />;
     if (node.type === "codeBlock") return <pre key={key}>{children}</pre>;
     if (node.type === "paragraph") return <p key={key}>{children}</p>;
+    if (node.type === "table") return <table key={key}><tbody>{children}</tbody></table>;
+    if (node.type === "tableRow") return <tr key={key}>{children}</tr>;
+    if (node.type === "tableHeader") return <th key={key} scope="col" colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}>{children}</th>;
+    if (node.type === "tableCell") return <td key={key} colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}>{children}</td>;
     return <React.Fragment key={key}>{children}</React.Fragment>;
   };
   return <div className="brief-rich-editor">{render(document, "root")}</div>;

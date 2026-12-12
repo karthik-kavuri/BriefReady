@@ -158,6 +158,10 @@ def test_full_workflow(client):
     assert r.status_code == 201
     approved = r.json()["version"]
     assert approved["status"] == "approved"
+    assert set(approved["sections"]["client_questions"]) == {
+        q["text"] for q in ws["questions"] if q["status"] == "open" and not q["dismissed"]
+    }
+    assert {item["category"] for item in approved["sections"]["open_requirements"]} <= {"missing", "unclear"}
 
     ws = workspace(client, pid)
     assert len(ws["versions"]) >= 2
@@ -166,6 +170,7 @@ def test_full_workflow(client):
     ws = workspace(client, pid)
     approved_now = next(v for v in ws["versions"] if v["id"] == approved["id"])
     assert approved_now["sections"]["overview"] == "Edited by hand for the client."
+    assert approved_now["sections"]["client_questions"] == approved["sections"]["client_questions"]
 
     r = client.get(f"/api/projects/{pid}/versions/{approved['id']}/compare")
     assert r.status_code == 200

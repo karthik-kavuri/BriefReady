@@ -1018,6 +1018,12 @@ def compose_brief(db: Session, project: Project) -> dict:
         unresolved_fields.add(decision_key)
         unresolved.append(r)
 
+    questions = db.scalars(
+        select(Question).where(
+            Question.project_id == project.id, Question.status == "open", Question.dismissed.is_(False),
+        ).order_by(Question.priority.desc(), Question.created_at, Question.id)
+    ).all()
+
     overview = ""
     if confirmed_features:
         overview = "Build " + ", ".join(f.title.lower() for f in confirmed_features[:6])
@@ -1035,7 +1041,7 @@ def compose_brief(db: Session, project: Project) -> dict:
             for r in reqs if r.category == "confirmed" and r.field != "feature"
         ],
         "features": [{"title": f.title, "evidence": f.quote} for f in confirmed_features],
-        "deliverables": [{"text": d.text, "origin": d.origin} for d in deliverables],
+        "deliverables": [{"text": d.text, "origin": d.origin, "done": d.done} for d in deliverables],
         "constraints": [
             {"title": r.title, "value": r.value} for r in reqs
             if r.category == "confirmed" and r.field in {"technical", "security_requirements", "performance_target", "integrations"}
@@ -1055,6 +1061,12 @@ def compose_brief(db: Session, project: Project) -> dict:
         "acceptance_criteria": acceptance[0].value if acceptance else "To be confirmed",
         "definition_of_done": dod[0].value if dod else "To be confirmed",
         "outstanding_decisions": [r.title for r in unresolved],
+        "open_requirements": [
+            {"title": r.title, "field": r.field, "value": r.value,
+             "category": r.category, "explanation": r.explanation}
+            for r in unclear + missing
+        ],
+        "client_questions": [q.text for q in questions],
         "out_of_scope": [r.title for r in excluded],
         "proposed_scope": [
             {"feature": c.feature_name, "type": c.change_type,
@@ -1086,13 +1098,19 @@ def refresh_brief(db: Session, project: Project, force: bool = False) -> BriefVe
 
 def approve_brief(db: Session, project: Project, note: str = "") -> BriefVersion:
     current = working_brief(db, project)
+    facts = compose_brief(db, project)
+    sections = {
+        **facts,
+        **current.sections,
+        **{key: facts[key] for key in ("open_requirements", "client_questions", "deliverables")},
+    }
     version_no = (db.scalar(select(func.max(BriefVersion.version_no)).where(
         BriefVersion.project_id == project.id)) or 0) + 1
     snapshot = BriefVersion(
         project_id=project.id,
         version_no=version_no,
         status="approved",
-        content=current.content,
+        content=json.dumps(sections, ensure_ascii=False),
         edited_fields=current.edited_fields,
         approval_note=note or "Approval recorded by the user.",
         approved_at=_now(),

@@ -108,7 +108,7 @@ export interface BriefSections {
   objectives?: string[];
   confirmed_requirements?: { title: string; value: string; evidence: string }[];
   features?: { title: string; evidence: string }[];
-  deliverables?: { text: string; origin: string }[];
+  deliverables?: { text: string; origin: string; done?: boolean }[];
   responsibilities?: { title: string; value: string }[];
   hosting?: string;
   content_ownership?: string;
@@ -120,6 +120,8 @@ export interface BriefSections {
   acceptance_criteria?: string;
   definition_of_done?: string;
   outstanding_decisions?: string[];
+  open_requirements?: Pick<Requirement, "title" | "field" | "value" | "category" | "explanation">[];
+  client_questions?: string[];
   out_of_scope?: string[];
   proposed_scope?: { feature: string; type: string; price_impact: string }[];
   estimate?: { total: string; essential: string; optional: string };

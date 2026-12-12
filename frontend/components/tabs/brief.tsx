@@ -52,7 +52,7 @@ const BriefEditor = dynamic(
 );
 
 const COPY_SECTIONS: { key: keyof BriefSections; label: string }[] = [
-  { key: "overview", label: "Overview" },
+  { key: "title", label: "Brief title" },
   { key: "deadline", label: "Deadline" },
   { key: "budget", label: "Budget" },
   { key: "hosting", label: "Hosting" },
@@ -93,7 +93,7 @@ export function BriefTab({
   const [deliverableQuery, setDeliverableQuery] = React.useState("");
   const [preview, setPreview] = React.useState<{
     title: string;
-    sections: BriefSections;
+    sections?: BriefSections;
   } | null>(null);
   const [editDeliverable, setEditDeliverable] = React.useState<string | null>(
     null,
@@ -107,12 +107,12 @@ export function BriefTab({
   const review = (kind: "brief" | "checklist", versionId?: string) =>
     async (text: string) => (await api.reviewShare(project.id, kind, text, versionId)).text;
 
-  const downloadPdf = async (documentSections = sections) => {
+  const downloadPdf = async (documentSections?: BriefSections) => {
     setDownloading(true);
     try {
       const text = serialise(project, documentSections);
       const { downloadBriefPdf } = await import("@/lib/brief-pdf");
-      await downloadBriefPdf(text, String(documentSections.title || project.name));
+      await downloadBriefPdf(text, String(documentSections?.title || sections.title || project.name));
     } catch (error) {
       push({
         title: "PDF download stopped",
@@ -147,8 +147,9 @@ export function BriefTab({
     }
   };
 
+  const documentText = serialise(project);
   const initialDocument: JSONContent = (sections.rich_document as
-    JSONContent | undefined) ?? briefEditorDocument(serialise(project));
+    JSONContent | undefined) ?? briefEditorDocument(documentText);
   const saveDocument = async (doc: JSONContent, text: string) => {
     setSaving(true);
     try {
@@ -228,7 +229,7 @@ export function BriefTab({
                 size="sm"
                 variant="ghost"
                 onClick={() =>
-                  setPreview({ title: "Document preview", sections })
+                  setPreview({ title: "Document preview" })
                 }
               >
                 <Eye className="h-3.5 w-3.5" />
@@ -237,7 +238,7 @@ export function BriefTab({
               <Button size="sm" variant="secondary" loading={downloading} disabled={documentEditing} title={documentEditing ? "Save your document before downloading" : undefined} onClick={() => downloadPdf()}>
                 <Download className="h-3.5 w-3.5" /> Download PDF
               </Button>
-              <CopyButton text={serialise(project)} review={review("brief")} label="Copy brief" />
+              <CopyButton text={documentText} review={review("brief")} label="Copy brief" />
               <Button
                 size="sm"
                 variant="primary"
@@ -265,192 +266,117 @@ export function BriefTab({
               <RichDocument document={sections.rich_document as JSONContent} />
             </>
           ) : (
-            <div className="space-y-6 p-6 sm:p-8">
-              <div>
-              <h2 className="font-serif text-2xl tracking-tight text-ink sm:text-3xl">
-                  {sections.title ?? project.name}
-                </h2>
-                <p className="mt-1 text-[13px] text-faint">
-                  Client: {sections.client || "To be confirmed"} · Status:{" "}
-                  {project.status}
-                </p>
-              </div>
+            <>
+              <ClientBriefPreview text={documentText} projectName={project.name} />
+              <details className="border-t border-line px-5 py-4 sm:px-8">
+                <summary className="cursor-pointer text-sm font-medium text-muted">Edit individual fields</summary>
+                <div className="mt-4 space-y-4">
+                  <EditableBlock
+                    label="Project objective"
+                    value={String(sections.overview ?? "")}
+                    isEdited={edited.includes("overview")}
+                    editing={editing === "overview"}
+                    draft={draft}
+                    saving={saving}
+                    onDraft={setDraft}
+                    onEdit={() => {
+                      setEditing("overview");
+                      setDraft(String(sections.overview ?? ""));
+                    }}
+                    onCancel={() => setEditing(null)}
+                    onSave={() => save("overview")}
+                  />
 
-              <EditableBlock
-                label="Overview"
-                value={String(sections.overview ?? "")}
-                isEdited={edited.includes("overview")}
-                editing={editing === "overview"}
-                draft={draft}
-                saving={saving}
-                onDraft={setDraft}
-                onEdit={() => {
-                  setEditing("overview");
-                  setDraft(String(sections.overview ?? ""));
-                }}
-                onCancel={() => setEditing(null)}
-                onSave={() => save("overview")}
-              />
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                {COPY_SECTIONS.filter((s) => s.key !== "overview").map(
-                  ({ key, label }) => (
-                    <div
-                      key={String(key)}
-                      className="rounded-lg border border-line bg-bg/30 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-medium text-muted">
-                          {label}
-                        </p>
-                        <CopyButton
-                          text={String(sections[key] ?? "To be confirmed")}
-                          label={`Copy ${label}`}
-                          review={review("brief")}
-                        />
-                        <button
-                          onClick={() => {
-                            setEditing(String(key));
-                            setDraft(String(sections[key] ?? ""));
-                          }}
-                          className="text-faint hover:text-ink"
-                          aria-label={`Edit ${label}`}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {COPY_SECTIONS.map(
+                      ({ key, label }) => (
+                        <div
+                          key={String(key)}
+                          className="rounded-lg border border-line bg-bg/30 p-3"
                         >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                      </div>
-                      {editing === key ? (
-                        <div className="mt-1.5 space-y-1.5">
-                          <Textarea
-                            rows={2}
-                            value={draft}
-                            onChange={(e) => setDraft(e.target.value)}
-                            className="text-xs"
-                          />
-                          <div className="flex gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              loading={saving}
-                              onClick={() => save(String(key))}
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-medium text-muted">
+                              {label}
+                            </p>
+                            <CopyButton
+                              text={String(sections[key] ?? "To be confirmed")}
+                              label={`Copy ${label}`}
+                              review={review("brief")}
+                            />
+                            <button
+                              onClick={() => {
+                                setEditing(String(key));
+                                setDraft(String(sections[key] ?? ""));
+                              }}
+                              className="text-faint hover:text-ink"
+                              aria-label={`Edit ${label}`}
                             >
-                              Save
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setEditing(null)}
-                            >
-                              Cancel
-                            </Button>
+                              <Pencil className="h-3 w-3" />
+                            </button>
                           </div>
-                        </div>
-                      ) : (
-                        <p
-                          className={cn(
-                            "mt-1 text-[13px] leading-snug",
-                            String(sections[key] ?? "").startsWith(
-                              "To be confirmed",
-                            )
-                              ? "text-warn"
-                              : "text-ink",
+                          {editing === key ? (
+                            <div className="mt-1.5 space-y-1.5">
+                              <Textarea
+                                rows={2}
+                                value={draft}
+                                onChange={(e) => setDraft(e.target.value)}
+                                className="text-xs"
+                              />
+                              <div className="flex gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  loading={saving}
+                                  onClick={() => save(String(key))}
+                                >
+                                  Save
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setEditing(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <p
+                              className={cn(
+                                "mt-1 text-[13px] leading-snug",
+                                String(sections[key] ?? "").startsWith(
+                                  "To be confirmed",
+                                )
+                                  ? "text-warn"
+                                  : "text-ink",
+                              )}
+                            >
+                              {String(sections[key] ?? "To be confirmed")}
+                            </p>
                           )}
-                        >
-                          {String(sections[key] ?? "To be confirmed")}
-                        </p>
-                      )}
-                    </div>
-                  ),
-                )}
-              </div>
-
-              <BriefList
-                label="Confirmed requirements"
-                items={(sections.confirmed_requirements ?? []).map(
-                  (r) => `${r.title}${r.value ? ` — ${r.value}` : ""}`,
-                )}
-              />
-              <BriefList
-                label="Scope of work"
-                items={(sections.features ?? []).map((f) => f.title)}
-              />
-              <EditableBlock
-                label="Draft commercial terms"
-                value={sections.commercial_terms || "Add terms if needed"}
-                isEdited={edited.includes("commercial_terms")}
-                editing={editing === "commercial_terms"}
-                draft={draft}
-                saving={saving}
-                onDraft={setDraft}
-                onEdit={() => {
-                  setEditing("commercial_terms");
-                  setDraft(sections.commercial_terms ?? "");
-                }}
-                onCancel={() => setEditing(null)}
-                onSave={() => save("commercial_terms")}
-              />
-
-              {(sections.outstanding_decisions ?? []).length ? (
-                <div>
-                  <p className="mb-1.5 text-[12px] uppercase tracking-[0.14em] text-faint">
-                    Outstanding decisions
-                  </p>
-                  <ul className="space-y-1">
-                    {(sections.outstanding_decisions ?? []).map((d) => (
-                      <li
-                        key={d}
-                        className="flex items-start gap-1.5 text-[13px] text-muted"
-                      >
-                        <span
-                          className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-warn"
-                          aria-hidden
-                        />
-                        {d}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {(sections.proposed_scope ?? []).length ? (
-                <div>
-                  <p className="mb-1.5 text-[12px] uppercase tracking-[0.14em] text-faint">
-                    Proposed, not agreed
-                  </p>
-                  <ul className="space-y-1">
-                    {(sections.proposed_scope ?? []).map((p) => (
-                      <li
-                        key={p.feature}
-                        className="flex items-center gap-2 text-[13px] text-muted"
-                      >
-                        <Badge tone="info">{p.type}</Badge>
-                        {p.feature}
-                        {p.price_impact ? (
-                          <span className="mono text-[12px] text-faint">
-                            {p.price_impact}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {(sections.out_of_scope ?? []).length ? (
-                <div>
-                  <p className="mb-1.5 text-[12px] uppercase tracking-[0.14em] text-faint">
-                    Explicitly out of scope
-                  </p>
-                  <div className="flex flex-wrap gap-1">
-                    {(sections.out_of_scope ?? []).map((d) => (
-                      <Badge key={d} tone="danger">
-                        {d}
-                      </Badge>
-                    ))}
+                        </div>
+                      ),
+                    )}
                   </div>
+
+                  <EditableBlock
+                    label="Draft commercial terms"
+                    value={sections.commercial_terms || "Add terms if needed"}
+                    isEdited={edited.includes("commercial_terms")}
+                    editing={editing === "commercial_terms"}
+                    draft={draft}
+                    saving={saving}
+                    onDraft={setDraft}
+                    onEdit={() => {
+                      setEditing("commercial_terms");
+                      setDraft(sections.commercial_terms ?? "");
+                    }}
+                    onCancel={() => setEditing(null)}
+                    onSave={() => save("commercial_terms")}
+                  />
                 </div>
-              ) : null}
-            </div>
+              </details>
+            </>
           )}
         </Card>
         <Card className="p-5 sm:p-6">
@@ -796,7 +722,7 @@ export function BriefTab({
             <Download className="h-4 w-4" />
             Download PDF
           </Button>
-          {preview && <ClientBriefPreview sections={preview.sections} projectName={project.name} />}
+          {preview && <ClientBriefPreview text={serialise(project, preview.sections)} projectName={project.name} />}
         </DialogContent>
       </Dialog>
       <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
@@ -938,31 +864,6 @@ function DiffGroup({
   );
 }
 
-function BriefList({ label, items }: { label: string; items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div>
-      <p className="mb-1.5 text-[12px] uppercase tracking-[0.14em] text-faint">
-        {label}
-      </p>
-      <ul className="grid gap-1 sm:grid-cols-2">
-        {items.map((i) => (
-          <li
-            key={i}
-            className="flex items-start gap-1.5 text-[13px] text-ink/90"
-          >
-            <Check
-              className="mt-0.5 h-3 w-3 shrink-0 text-accent/70"
-              aria-hidden
-            />
-            {i}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function EditableBlock({
   label,
   value,
@@ -1032,47 +933,64 @@ function EditableBlock({
   );
 }
 
-function serialise(project: Project, sectionsOverride?: BriefSections): string {
-  return briefText(sectionsOverride ?? project.brief?.sections ?? {}, project.name);
+function serialise(project: Project, savedSections?: BriefSections): string {
+  return briefText(savedSections ?? project.brief?.sections ?? {}, project.name, savedSections ? undefined : project);
 }
 
-function ClientBriefPreview({ sections, projectName }: { sections: BriefSections; projectName: string }) {
-  const document = parseBriefText(briefText(sections, projectName), projectName);
+function ClientBriefPreview({ text, projectName }: { text: string; projectName: string }) {
+  const document = parseBriefText(text, projectName);
   return (
-    <article className="overflow-hidden rounded-2xl border border-line bg-white text-ink">
-      <header className="border-b border-line bg-[#eef2fb] p-5 sm:p-8">
-        <SectionLabel>Project brief</SectionLabel>
-        <h3 className="mt-2 break-words font-serif text-3xl leading-tight sm:text-4xl">{document.title}</h3>
+    <article className="bg-white px-5 pb-7 pt-7 text-ink sm:px-8 sm:pb-9 sm:pt-9">
+      <header className="border-b border-line pb-5">
+        <h3 className="break-words font-serif text-2xl leading-tight sm:text-4xl">{document.title}</h3>
+        {Object.entries(document.facts).map(([label, value]) => (
+          <p key={label} className="mt-2 text-sm text-muted">{label}: {value}</p>
+        ))}
       </header>
-      <div className="p-5 sm:p-8">
-      {Object.keys(document.facts).length > 0 && (
-        <dl className="grid overflow-hidden rounded-xl border border-line bg-bg sm:grid-cols-3 sm:divide-x sm:divide-line">
-          {Object.entries(document.facts).map(([label, value]) => (
-            <div key={label} className="min-w-0 p-3 sm:p-4">
-              <dt className="text-xs text-muted">{label === "Budget" ? "Client budget" : label}</dt>
-              <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {document.groups.map((section, index) => (
-        <section key={index} className={cn(
-          "mt-6 break-words rounded-xl border border-line px-4 py-4 sm:px-5",
-          section.heading === "Still to agree" ? "bg-[#fff9ed]" : "bg-white",
-        )}>
-          <h4 className="text-base font-semibold">{section.heading}</h4>
-          {section.lines.every((line) => line.startsWith("- ")) ? (
-            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
-              {section.lines.map((line, i) => <li key={i}>{line.slice(2)}</li>)}
-            </ul>
-          ) : (
-            <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted">
-              {section.lines.map((line, i) => <p key={i}>{line}</p>)}
-            </div>
-          )}
-        </section>
-      ))}
-      </div>
+      {document.groups.map((section, index) => {
+        const ordered = section.lines.every((line) => /^\d+\. /.test(line));
+        const bulleted = section.lines.every((line) => line.startsWith("- "));
+        const checklist = bulleted && section.lines.every((line) => /^- \[([ x])\] /.test(line));
+        const List = ordered ? "ol" : "ul";
+        return (
+          <section key={index} className="mt-6 break-words text-sm leading-relaxed">
+            <h4 className="mb-2 font-semibold text-ink">{section.heading}</h4>
+            {section.table ? (
+              <table className="w-full table-fixed border-collapse text-left">
+                <thead className="bg-raised">
+                  <tr>{section.table[0].map((cell, i) => <th key={i} scope="col" className="border border-line px-3 py-2 font-medium">{cell}</th>)}</tr>
+                </thead>
+                <tbody className="text-muted">
+                  {section.table.slice(1).map((row, i) => (
+                    <tr key={i}>{row.map((cell, j) => <td key={j} className="border border-line px-3 py-2">{cell}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : checklist ? (
+              <ul className="space-y-1.5 text-muted">
+                {section.lines.map((line, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-line-strong text-accent">
+                      <span className="sr-only">{line.startsWith("- [x]") ? "Done: " : "Open: "}</span>
+                      {line.startsWith("- [x]") && <Check className="h-3 w-3" aria-hidden />}
+                    </span>
+                    {line.slice(6)}
+                  </li>
+                ))}
+              </ul>
+            ) : ordered || bulleted ? (
+              <List className={cn("space-y-1.5 pl-5 text-muted", ordered ? "list-decimal" : "list-disc")}
+                start={ordered ? Number(section.lines[0].split(".")[0]) : undefined}>
+                {section.lines.map((line, i) => <li key={i}>{line.replace(/^(?:-|\d+\.) /, "")}</li>)}
+              </List>
+            ) : (
+              <div className="space-y-2 text-muted">
+                {section.lines.map((line, i) => <p key={i}>{line}</p>)}
+              </div>
+            )}
+          </section>
+        );
+      })}
     </article>
   );
 }

@@ -425,6 +425,12 @@ button {
 .brief-rich-editor:focus {
   outline: none;
 }
+.brief-rich-editor h1 {
+  font-size: clamp(24px, 4vw, 36px);
+  font-weight: 600;
+  line-height: 1.2;
+  color: #20222a;
+}
 .brief-rich-editor h2 {
   font-size: 21px;
   font-weight: 600;
@@ -442,6 +448,22 @@ button {
 .brief-rich-editor ol {
   list-style: decimal;
   padding-left: 1.5em;
+}
+.brief-rich-editor table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.brief-rich-editor :is(th, td) {
+  border: 1px solid #d7dedf;
+  padding: 0.45em 0.7em;
+  text-align: left;
+}
+.brief-rich-editor th {
+  background: #eef5f4;
+}
+.brief-rich-editor :is(th, td) p {
+  margin: 0;
 }
 .brief-rich-editor blockquote {
   border-left: 3px solid #b7c5ef;

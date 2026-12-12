@@ -3,6 +3,7 @@ import * as React from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import { TableKit } from "@tiptap/extension-table";
 import {
   Bold,
   Italic,
@@ -30,6 +31,7 @@ export function BriefEditor({
   const editor = useEditor({
     extensions: [
       StarterKit,
+      TableKit,
       Placeholder.configure({ placeholder: "Write your project brief…" }),
     ],
     content: initial,
