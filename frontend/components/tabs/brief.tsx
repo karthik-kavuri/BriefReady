@@ -94,7 +94,6 @@ export function BriefTab({
   const [preview, setPreview] = React.useState<{
     title: string;
     sections: BriefSections;
-    versionId?: string;
   } | null>(null);
   const [editDeliverable, setEditDeliverable] = React.useState<string | null>(
     null,
@@ -103,14 +102,15 @@ export function BriefTab({
   const brief = project.brief;
   const sections = brief?.sections ?? {};
   const edited = brief?.edited_fields ?? [];
+  const savedBriefs = project.versions.filter((item) => item.status === "approved");
 
   const review = (kind: "brief" | "checklist", versionId?: string) =>
     async (text: string) => (await api.reviewShare(project.id, kind, text, versionId)).text;
 
-  const downloadPdf = async (documentSections = sections, versionId?: string) => {
+  const downloadPdf = async (documentSections = sections) => {
     setDownloading(true);
     try {
-      const text = await review("brief", versionId)(serialise(project, documentSections));
+      const text = serialise(project, documentSections);
       const { downloadBriefPdf } = await import("@/lib/brief-pdf");
       await downloadBriefPdf(text, String(documentSections.title || project.name));
     } catch (error) {
@@ -211,9 +211,6 @@ export function BriefTab({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
             <div className="flex items-center gap-2">
               <SectionLabel>Draft brief</SectionLabel>
-              <Badge tone={brief.stale ? "warn" : "neutral"}>
-                v{brief.version_no}
-              </Badge>
               {edited.length ? (
                 <Badge tone="info">{edited.length} edited</Badge>
               ) : null}
@@ -246,8 +243,7 @@ export function BriefTab({
                 variant="primary"
                 onClick={() => setApproveOpen(true)}
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; save
-                version
+                <CheckCircle2 className="h-3.5 w-3.5" /> Save approved brief
               </Button>
             </div>
           </div>
@@ -657,25 +653,25 @@ export function BriefTab({
         <Card className="p-4">
           <div className="flex items-center gap-2">
             <History className="h-3.5 w-3.5 text-faint" />
-            <p className="text-[13px] font-medium text-ink">Version history</p>
+            <p className="text-[13px] font-medium text-ink">Saved briefs</p>
           </div>
           <p className="mt-1 text-[12px] leading-relaxed text-faint">
-            Approved versions are immutable. Later client messages never rewrite
+            Approved briefs are locked. Later client messages never rewrite
             them.
           </p>
           <SearchField
             value={versionQuery}
             onChange={setVersionQuery}
-            placeholder="Search brief versions"
+            placeholder="Search saved briefs"
             className="mt-3"
           />
           <div className="mt-3 space-y-1.5">
-            {project.versions.length === 0 ? (
-              <p className="text-[12px] text-faint">No versions yet.</p>
+            {savedBriefs.length === 0 ? (
+              <p className="text-[12px] text-faint">No saved briefs yet.</p>
             ) : (
-              project.versions
+              savedBriefs
                 .filter((v) =>
-                  `${v.version_no} ${v.approval_note} ${JSON.stringify(v.sections)}`
+                  `${v.approval_note} ${JSON.stringify(v.sections)}`
                     .toLowerCase()
                     .includes(versionQuery.toLowerCase()),
                 )
@@ -689,7 +685,7 @@ export function BriefTab({
                     summary={
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="mono text-[12px] text-ink">
-                          v{v.version_no}
+                          Saved brief
                         </span>
                         <Badge
                           tone={v.status === "approved" ? "accent" : "neutral"}
@@ -720,16 +716,15 @@ export function BriefTab({
                         variant="ghost"
                         onClick={() =>
                           setPreview({
-                            title: `Version ${v.version_no}`,
+                            title: "Saved brief preview",
                             sections: v.sections,
-                            versionId: v.status === "approved" ? v.id : undefined,
                           })
                         }
                       >
                         <Eye className="h-3 w-3" />
                         Preview
                       </Button>
-                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => downloadPdf(v.sections, v.status === "approved" ? v.id : undefined)}>
+                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => downloadPdf(v.sections)}>
                         <Download className="h-3 w-3" /> Download PDF
                       </Button>
                       <Button
@@ -752,7 +747,7 @@ export function BriefTab({
                           await api.restoreVersion(project.id, v.id);
                           onChange(await api.getProject(project.id));
                           push({
-                            title: `Restored v${v.version_no} as the working draft`,
+                            title: "Restored as the working draft",
                             tone: "success",
                           });
                         }}
@@ -761,8 +756,8 @@ export function BriefTab({
                       </Button>
                       <CopyButton
                         text={serialise(project, v.sections)}
-                        review={review("brief", v.status === "approved" ? v.id : undefined)}
-                        label={`Copy version ${v.version_no}`}
+                        review={review("brief", v.id)}
+                        label="Copy saved brief"
                       />
                     </div>
                   </Expandable>
@@ -789,13 +784,13 @@ export function BriefTab({
       <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
         <DialogContent
           title={preview?.title ?? "Preview"}
-          description="Copying or downloading runs an AI check against the project record."
+          description="Review your brief before downloading."
           className="brief-print-preview !w-[min(840px,calc(100vw-2rem))]"
         >
           <Button
             variant="outline"
             loading={downloading}
-            onClick={() => preview && downloadPdf(preview.sections, preview.versionId)}
+            onClick={() => preview && downloadPdf(preview.sections)}
             className="mb-4"
           >
             <Download className="h-4 w-4" />
@@ -807,7 +802,7 @@ export function BriefTab({
       <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
         <DialogContent
           title="Record client approval"
-          description="This freezes the current brief as an immutable version. Keep working on a new draft afterwards."
+          description="This freezes the current brief as a locked copy. Keep working on a new draft afterwards."
         >
           <div className="space-y-3">
             {project.questions.filter((q) => q.status === "open").length ? (
@@ -836,7 +831,7 @@ export function BriefTab({
                     onChange(res.project);
                     setApproveOpen(false);
                     setNote("");
-                    push({ title: "Approved version saved", tone: "success" });
+                    push({ title: "Approved brief saved", tone: "success" });
                   } catch (e) {
                     push({
                       title: "Could not save approval",
@@ -846,7 +841,7 @@ export function BriefTab({
                   }
                 }}
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Save approved version
+                <CheckCircle2 className="h-3.5 w-3.5" /> Save approved brief
               </Button>
             </div>
           </div>
@@ -856,7 +851,7 @@ export function BriefTab({
       <Dialog open={!!compare} onOpenChange={(o) => !o && setCompare(null)}>
         <DialogContent
           title="Compare with current draft"
-          description="Changes from the current draft to the selected saved version."
+          description="Changes from the current draft to the selected saved brief."
           className="!w-[min(850px,calc(100vw-2rem))]"
         >
           {compare ? (
@@ -865,7 +860,7 @@ export function BriefTab({
                 !compare.diff.removed.length &&
                 !compare.diff.changed.length && (
                   <p className="text-sm text-muted">
-                    This version matches the current draft.
+                    This saved brief matches the current draft.
                   </p>
                 )}
               <DiffGroup
@@ -899,7 +894,7 @@ export function BriefTab({
                           </div>
                           <div className="rounded-lg bg-[#e7f1eb] p-3">
                             <p className="mb-1 text-xs text-muted">
-                              Saved version
+                              Saved brief
                             </p>
                             <p>{c.to || "—"}</p>
                           </div>

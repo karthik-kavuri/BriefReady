@@ -91,7 +91,7 @@ export function OverviewTab({
       return {
         label: "Ready to record approval",
         detail:
-          "Freeze this brief as an immutable version once the client agrees.",
+          "Save a copy of the brief once the client agrees.",
         tab: "brief" as Tab,
         cta: "Open the brief",
       };
@@ -100,7 +100,7 @@ export function OverviewTab({
       detail:
         "Further client messages will create a new draft, not overwrite the approved one.",
       tab: "brief" as Tab,
-      cta: "View versions",
+      cta: "Open the brief",
     };
   })();
 
@@ -268,13 +268,6 @@ export function OverviewTab({
                 tone={pending.length ? "warn" : undefined}
                 onClick={() => onGoTo("clarification")}
               />
-              <Row
-                label="Approved versions"
-                value={
-                  project.versions.filter((v) => v.status === "approved").length
-                }
-                onClick={() => onGoTo("brief")}
-              />
             </dl>
           </Card>
 
@@ -374,7 +367,7 @@ export function OverviewTab({
             </div>
             <p className="mt-2 text-[13px] leading-relaxed text-muted">
               {project.brief
-                ? `Draft v${project.brief.version_no} generated from ${confirmed.length} confirmed facts.`
+                ? `Draft generated from ${confirmed.length} confirmed facts.`
                 : "No draft yet."}
             </p>
             <Button

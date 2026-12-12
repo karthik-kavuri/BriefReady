@@ -90,7 +90,7 @@ export function ResponsesTab({ project }: { project: Project }) {
 
       <p className="text-[12px] leading-relaxed text-faint">
         Only subsequent client messages appear here — not your own edits, the
-        original request or approved brief versions. Each entry keeps the exact
+        original request or approved briefs. Each entry keeps the exact
         wording that produced every answer and decision.
       </p>
 

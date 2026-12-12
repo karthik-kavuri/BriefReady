@@ -52,9 +52,9 @@ export default function DashboardPage() {
       const p = await api.createProject({ request_text: text });
       if (p.diagnostic?.ai_status === "failed")
         push({
-          title: "Request reviewed with rules",
+          title: "Basic review completed",
           description:
-            "The AI service was unavailable. Review the extracted findings before sharing.",
+            "Check the findings before sharing. Some details may need a closer look.",
           tone: "info",
         });
       router.push(`/projects/${p.id}?tab=request`);
@@ -104,7 +104,6 @@ export default function DashboardPage() {
       <div className="bento">
         <div className="bento-panel">
           <PasteBox
-            exampleText="Build a modern e-commerce website for my clothing business. Customers should browse products and place orders. Do not include online payments right now. I will provide product photos, but descriptions are not ready. My maximum budget is INR 40,000. I need it ASAP. Add an admin dashboard if the budget permits."
             onSubmit={analyse}
             loading={loading}
             error={error}

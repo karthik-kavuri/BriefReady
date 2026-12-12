@@ -195,10 +195,7 @@ export default function ProjectPage() {
           </div>
           <p className="mt-1 text-[12px] text-faint">
             {project.client_name || "No client name"} ·{" "}
-            {project.request.versions > 0
-              ? `${project.request.versions} request version${project.request.versions > 1 ? "s" : ""}`
-              : "No request yet"}{" "}
-            · {project.responses.length} client response
+            {project.responses.length} client response
             {project.responses.length === 1 ? "" : "s"}
           </p>
         </div>

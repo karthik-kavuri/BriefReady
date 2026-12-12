@@ -191,7 +191,7 @@ export function CopyButton({
             }
           } catch (error) {
             push({
-              title: "AI approval required",
+              title: "Could not copy after review",
               description: error instanceof Error ? error.message : "Try the review again.",
               tone: "error",
             });

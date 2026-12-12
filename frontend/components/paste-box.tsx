@@ -1,15 +1,12 @@
 "use client";
 import * as React from "react";
-import { FileText, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
+import { FileText, LoaderCircle, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button, Textarea } from "@/components/ui/primitives";
 
 export function PasteBox({
   onSubmit,
-  onSample,
-  exampleText,
   loading,
-  sampleLoading,
   error,
   autoFocus,
   placeholder,
@@ -18,10 +15,7 @@ export function PasteBox({
   hideGuidance,
 }: {
   onSubmit: (text: string) => void;
-  onSample?: () => void;
-  exampleText?: string;
   loading?: boolean;
-  sampleLoading?: boolean;
   error?: string | null;
   autoFocus?: boolean;
   placeholder?: string;
@@ -32,7 +26,7 @@ export function PasteBox({
   const [text, setText] = React.useState("");
   const [showPrivacy, setShowPrivacy] = React.useState(false);
   const ref = React.useRef<HTMLTextAreaElement>(null);
-  const busy = loading || sampleLoading;
+  const busy = !!loading;
   const submit = () => {
     if (text.trim().length >= 8 && !busy) onSubmit(text.trim());
   };
@@ -66,10 +60,7 @@ export function PasteBox({
         }}
         rows={compact ? 3 : 6}
         aria-label="Client request text"
-        placeholder={
-          placeholder ??
-          "Paste a project request from a chat or email…\n\n“Build a modern e-commerce website with online payments, a simple admin dashboard and mobile support. I need it quickly.”"
-        }
+        placeholder={placeholder ?? "Paste a project request from a chat or email…"}
       />
       {error && (
         <p
@@ -84,7 +75,7 @@ export function PasteBox({
           role="status"
           className="mt-3 flex items-center gap-2 rounded-xl bg-[#edf0fc] p-3 text-sm text-info"
         >
-          <Sparkles className="h-4 w-4 animate-pulse" />
+          <LoaderCircle className="h-4 w-4 animate-spin" />
           Reviewing your request and checking its evidence. This may take a little while…
         </div>
       )}
@@ -93,26 +84,11 @@ export function PasteBox({
           variant="primary"
           size="lg"
           loading={loading}
-          disabled={text.trim().length < 8 || !!sampleLoading}
+          disabled={text.trim().length < 8}
           onClick={submit}
         >
-          <Wand2 className="h-4 w-4" />
           {submitLabel}
         </Button>
-        {(onSample || exampleText) && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              if (exampleText) { setText(exampleText); ref.current?.focus(); }
-              else onSample?.();
-            }}
-            disabled={!!loading}
-            loading={sampleLoading}
-          >
-            <Sparkles className="h-4 w-4" />
-            Try an example
-          </Button>
-        )}
         <span className="ml-auto hidden text-xs text-faint sm:block">
           ⌘ / Ctrl + Enter
         </span>
@@ -133,8 +109,8 @@ export function PasteBox({
         {showPrivacy && (
           <p className="mt-2 text-xs leading-relaxed text-muted">
             Requests are stored in your private anonymous workspace and may be
-            sent to the configured external AI provider. Remove passwords, API
-            keys and sensitive personal information. Review extracted findings
+            sent to an external service for analysis. Remove passwords,
+            credentials and sensitive personal information. Review findings
             before sharing.
           </p>
         )}

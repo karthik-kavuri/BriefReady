@@ -252,7 +252,7 @@ export function RequestTab({
                 aria-label="Edit the client request"
               />
               <p className="mt-2 text-[12px] leading-relaxed text-faint">
-                Editing keeps the previous version as an immutable snapshot.
+                Editing keeps a record of the original request.
                 Requirements are rebuilt from the new text; answers already
                 received from the client are preserved.
               </p>
@@ -308,7 +308,6 @@ export function RequestTab({
               )}
               <div className="mt-4 flex items-center justify-between border-t border-line/70 pt-2.5">
                 <span className="mono text-[12px] text-faint">
-                  snapshot #{project.request.seq} ·{" "}
                   {project.request.text.length} chars
                 </span>
                 <Button
@@ -344,17 +343,9 @@ export function RequestTab({
                 return <CategoryBadge key={c} category={c} count={n} />;
               })}
             </div>
-            <p className="mono mt-2 text-[12px] text-faint">
-              Engine:{" "}
-              {project.analysis_model === "rules-engine"
-                ? "rules analysis"
-                : project.analysis_model || "not run yet"}
-            </p>
             {project.analysis_error ? (
               <Alert tone="warn" className="mt-3">
-                AI analysis was unavailable. This result uses rules and may miss
-                reworded or unusual requirements. {project.analysis_error} You can
-                re-analyse when the provider is available.
+                This review may have missed some details. Check the findings or try again.
               </Alert>
             ) : null}
           </Card>

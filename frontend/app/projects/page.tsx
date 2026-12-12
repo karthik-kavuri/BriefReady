@@ -246,7 +246,7 @@ export default function ProjectsPage() {
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent
           title="Delete this project?"
-          description={`“${deleting?.name ?? ""}” and its responses, decisions and approved versions will be removed. This cannot be undone.`}
+          description={`“${deleting?.name ?? ""}” and its responses, decisions and saved briefs will be removed. This cannot be undone.`}
         >
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDeleting(null)}>

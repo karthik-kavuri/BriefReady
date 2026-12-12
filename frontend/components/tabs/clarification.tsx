@@ -138,7 +138,7 @@ export function ClarificationTab({
         title: bits.length ? bits.join(" · ") : "Response saved",
         description:
           res.ai_status === "failed"
-            ? "The AI provider did not respond; the deterministic engine matched this reply."
+            ? "Check the matched answers before relying on them."
             : "Nothing is applied to the agreed scope without your decision.",
         tone: res.conflicts.length ? "info" : "success",
       });
