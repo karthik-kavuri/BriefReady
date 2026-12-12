@@ -21,7 +21,8 @@ from app.services import pricing as pricing_service
 from app.services import questions as question_service
 from app.services.rules import _fmt_inr
 from app.services.input_guard import mask_directives
-from app.services.evidence import classify_modifier
+from app.services.evidence import classify_modifier, scope_intent, validate_quote
+from app.services import rules
 
 DESIGN_WORDS = re.compile(
     r"\b(white|black|dark|light|blue|green|red|orange|purple|grey|gray|colour|color|brand|logo"
@@ -115,6 +116,10 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         text=text,
         origin=origin,
     )
+    prior_reviewed = db.scalars(select(Requirement).where(
+        Requirement.snapshot_id == prev_snap.id,
+        Requirement.status == "active", Requirement.origin == extraction_service.REVIEWED_UNCLEAR,
+    )).all() if unchanged_reanalyze else []
     # Do not hold SQLite's writer lock during the external model request.
     try:
         ex, diag = extraction_service.analyze(text, use_ai=use_ai)
@@ -150,9 +155,14 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     db.flush()
 
     request_requirements = []
+    prior_by_evidence = {(r.field, r.title, r.quote): r for r in prior_reviewed}
     for f in ex.findings:
-        if _norm(f.field) in answered_fields and f.field != "feature":
+        if _norm(f.field) in answered_fields and f.field != "feature" and f.category == "confirmed":
             continue
+        previous = prior_by_evidence.get((f.field, f.title, f.quote))
+        keep_review = f.category == "unclear" and previous is not None and (
+            diag.get("ai_status") != "ok" or diag.get("unclear_review", {}).get("status") == "unavailable"
+        )
         req = Requirement(
             project_id=project.id,
             snapshot_id=snapshot.id,
@@ -163,8 +173,12 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             quote=f.quote,
             quote_start=f.start,
             quote_end=f.end,
-            explanation=f.explanation,
-            origin=f.origin,
+            explanation=previous.explanation if keep_review else f.explanation,
+            origin=previous.origin if keep_review else (
+                "scope_review" if f.intent and f.category == "unclear"
+                and f.origin not in {extraction_service.REVIEWED_UNCLEAR, extraction_service.REJECTED_UNCLEAR}
+                else f.origin
+            ),
             confidence=f.confidence,
         )
         db.add(req)
@@ -303,6 +317,10 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         return ex.deadline_text, ex.deadline_quote
     if field == "payment_gateway" and ex.payment_provider:
         return ex.payment_provider, ex.payment_quote
+    if field == "admin_scope" and any(
+        f.title == "Admin dashboard" and f.category != "confirmed" for f in ex.findings
+    ):
+        return None
 
     for finding in ex.findings:
         if finding.category != "confirmed" or not finding.quote:
@@ -326,9 +344,10 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         if re.search(r"\badmin", text, re.I):
             for m in re.finditer(r"[^.!?\n]+[.!?]?", text):
                 sentence = m.group(0).strip()
-                if not re.search(r"\badmin", sentence, re.I):
+                admin = re.search(r"\badmin(?:istrator)?\b", sentence, re.I)
+                if not admin:
                     continue
-                if re.search(r"\b(remove|drop|without|no longer|don't|do not)\b", sentence, re.I):
+                if scope_intent(text, m.start() + admin.start(), m.start() + admin.end()).category != "confirmed":
                     continue
                 if ADMIN_WORDS.search(sentence):
                     return sentence[:300], sentence
@@ -343,6 +362,7 @@ ANSWER_FIELDS = {
     "budget", "deadline", "payment_gateway", "page_count", "hosting", "content_ownership",
     "acceptance_criteria", "definition_of_done", "design_direction", "performance_target",
     "security_requirements", "integrations", "admin_scope", "mobile_platform", "maintenance",
+    "order_payment_method",
 }
 
 FIELD_TITLES = {
@@ -361,6 +381,7 @@ FIELD_TITLES = {
     "admin_scope": "Admin dashboard scope",
     "mobile_platform": "Mobile support scope",
     "maintenance": "Maintenance",
+    "order_payment_method": "Order payment method",
 }
 
 
@@ -435,12 +456,24 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
 
     answered: list[dict] = []
     conflicts: list[dict] = []
+    changes: list[dict] = []
+    current_provider = db.scalars(select(Requirement).where(
+        Requirement.project_id == project.id, Requirement.field == "payment_gateway",
+        Requirement.category == "confirmed", Requirement.status == "active",
+    )).first()
+    provider_change = _propose_provider_change(db, project, response, ex, current_provider)
+    if provider_change:
+        changes.append(provider_change)
+    provider_pending = bool(provider_change or (current_provider and ex.payment_provider
+                            and _norm(ex.payment_provider) != _norm(current_provider.value)))
 
     # ---- 1. match answers to open questions ----------------------------
     open_questions = db.scalars(
         select(Question).where(Question.project_id == project.id, Question.status == "open")
     ).all()
     for q in open_questions:
+        if q.field == "payment_gateway" and provider_pending:
+            continue
         match = _answer_for(q, ex, text)
         if not match:
             continue
@@ -452,7 +485,10 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         q.answered_at = _now()
         answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
 
-    still_open = [q for q in open_questions if q.status == "open" and not q.dismissed]
+    # Scope and money are answered only from validated findings. The question model
+    # can help with other fields, but its quote still has to support the answer.
+    still_open = [q for q in open_questions if q.status == "open" and not q.dismissed
+                  and q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}]
     if still_open and use_ai:
         ai_matches = question_service.match_reply_answers(
             [{"id": q.id, "field": q.field, "text": q.text, "priority": q.priority} for q in still_open],
@@ -461,6 +497,14 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         for q in still_open:
             if q.id in ai_matches:
                 value, quote = ai_matches[q.id]
+                evidence = validate_quote(text, quote)
+                if not evidence.ok:
+                    continue
+                if any(f.intent and f.category != "confirmed" and
+                       f.intent.start <= evidence.start < f.intent.end for f in ex.findings):
+                    continue
+                if q.field != "feature" and scope_intent(text, evidence.start, evidence.end).category != "confirmed":
+                    continue
                 q.status = "answered"
                 q.answer = value
                 q.answer_quote = quote
@@ -482,10 +526,9 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             _fmt_inr(project.client_budget_paise), _fmt_inr(ex.budget_paise),
             _budget_quote(db, project), ex.budget_quote,
         ))
-    for field, new_value, new_quote in (
-        ("deadline", ex.deadline_text, ex.deadline_quote),
-        ("payment_gateway", ex.payment_provider, ex.payment_quote),
-    ):
+    if provider_pending:
+        conflicted_fields.add("payment_gateway")
+    for field, new_value, new_quote in (("deadline", ex.deadline_text, ex.deadline_quote),):
         if not new_value:
             continue
         existing = db.scalars(select(Requirement).where(
@@ -506,6 +549,49 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         if q.status == "answered" and q.field not in conflicted_fields and q.answer:
             _apply_answer(db, project, q.field, q.answer, q.answer_quote, response.id)
 
+    for finding in ex.findings:
+        if finding.category != "confirmed":
+            continue
+        if finding.field == "order_payment_method" or (
+            finding.field == "payment_gateway" and not current_provider and not provider_pending
+            and not any(q.field == "payment_gateway" and q.status == "answered" for q in open_questions)
+        ):
+            _apply_answer(db, project, finding.field, finding.value, finding.quote, response.id)
+
+    resolved_now = {item["question_id"] for item in answered}
+    answered_fields_now = {q.field for q in open_questions if q.id in resolved_now}
+    known_uncertainties = set(db.execute(select(Requirement.field, Requirement.title, Requirement.quote).where(
+        Requirement.project_id == project.id, Requirement.category.in_(["unclear", "excluded"]),
+        Requirement.status == "active",
+    )).tuples())
+    for finding in ex.findings:
+        key = (finding.field, finding.title, finding.quote)
+        scope_finding = finding.intent and finding.category != "confirmed"
+        if (not scope_finding and finding.origin != extraction_service.REVIEWED_UNCLEAR) or key in known_uncertainties:
+            continue
+        if finding.category == "unclear" and finding.field in (answered_fields_now - conflicted_fields):
+            continue
+        if finding.category == "excluded" and db.scalar(select(Requirement.id).where(
+            Requirement.project_id == project.id, Requirement.field == finding.field,
+            Requirement.title == finding.title, Requirement.category == "confirmed", Requirement.status == "active",
+        )):
+            continue  # Already agreed: the pending removal carries this evidence.
+        if finding.category == "excluded" and finding.field == "payment_gateway" and current_provider and (
+            _norm(current_provider.value) == _norm(finding.value)
+        ):
+            continue
+        explanation = (finding.explanation if finding.origin == extraction_service.REVIEWED_UNCLEAR or not scope_finding
+                       else rules.describe_intent(finding.title, finding.intent))
+        db.add(Requirement(
+            project_id=project.id, response_id=response.id,
+            field=finding.field, title=finding.title, value=finding.value, category=finding.category,
+            quote=finding.quote, quote_start=finding.start, quote_end=finding.end,
+            explanation=explanation, origin="scope_review" if scope_finding and finding.category == "unclear"
+            and finding.origin not in {extraction_service.REVIEWED_UNCLEAR, extraction_service.REJECTED_UNCLEAR}
+            else finding.origin, confidence=finding.confidence,
+        ))
+        known_uncertainties.add(key)
+
     # An explicit deliverable list is a clarification, not a scope proposal.
     declares_deliverables = bool(re.search(
         r"(deliverables?\s+(should|must|will)\s+(include|be)|should include|must include"
@@ -513,7 +599,9 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     declared: set[str] = set()
     if declares_deliverables:
         for finding in ex.findings:
-            if finding.field != "feature" or finding.category != "confirmed":
+            if (finding.field != "feature" or finding.category != "confirmed"
+                    or not re.search(r"\b(?:deliverables?[^.!?]*\binclude|must have|should include|required pages?)\b",
+                                     finding.intent.quote if finding.intent else finding.quote, re.I)):
                 continue
             key = _norm(finding.title)
             declared.add(key)
@@ -546,17 +634,23 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     current_ckeys = {
         extraction_service.canonical_key_for("feature", r.title): r for r in current
     }
-    pending = {_norm(c.feature_name) for c in db.scalars(select(ScopeChange).where(
+    pending_rows = db.scalars(select(ScopeChange).where(
         ScopeChange.project_id == project.id,
         ScopeChange.decision.in_(["pending", "later"]),
-    )).all()}
+    )).all()
+    excluded_keys = {_norm(f.title) for f in ex.findings if f.field == "feature" and f.category == "excluded"}
+    for change in pending_rows:
+        if change.change_type == "add" and _norm(change.feature_name) in excluded_keys:
+            change.decision, change.applied = "no", True
+            change.decided_at = _now()
+    pending = {_norm(c.feature_name) for c in pending_rows if not c.applied}
 
-    changes: list[dict] = []
     for finding in ex.findings:
         if finding.field != "feature" or not finding.quote:
             continue
         key = _norm(finding.title)
         ckey = finding.canonical_key or extraction_service.canonical_key_for("feature", finding.title)
+        agreed = current_names.get(key) or current_ckeys.get(ckey)
         if key in declared:
             continue
         # Anaphoric reference to an already-scoped website ("the website") is not a second site.
@@ -565,7 +659,8 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             and any(k.startswith("feature:website") for k in current_ckeys)
             and not re.search(r"\b(?:second|separate|another|additional|new)\s+(?:web)?site\b", text, re.I)
         )
-        if finding.category == "confirmed" and key not in current_names and ckey not in current_ckeys and not is_existing_site_ref and key not in pending:
+        if (finding.category == "confirmed" and not agreed and not is_existing_site_ref and key not in pending
+                and not (provider_pending and finding.title == "Online payments")):
             impact, _reason = _impact(db, project, finding.title)
             change = ScopeChange(
                 project_id=project.id, response_id=response.id,
@@ -592,8 +687,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
                     answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": q.answer})
         # Moving an already agreed capability to a future phase is a proposed
         # scope modification; the current scope stays intact until approved.
-        if finding.category == "unclear" and key in current_names and key not in pending and re.search(
-                r"\b(?:keep|defer|postpone|move)\b[^.!?]*\b(?:later|future|phase)\b", text, re.I):
+        if finding.intent and finding.intent.action == "defer" and agreed and key not in pending:
             change = ScopeChange(project_id=project.id, response_id=response.id,
                 feature_name=finding.title, change_type="modify",
                 previous_scope="Included in the agreed scope", proposed_scope="Defer to a future phase",
@@ -602,8 +696,8 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             db.add(change)
             changes.append({"feature": finding.title, "type": "modify"})
             pending.add(key)
-        if finding.category == "excluded" and key in current_names and key not in pending:
-            req = current_names[key]
+        if finding.category == "excluded" and agreed and key not in pending:
+            req = agreed
             change = ScopeChange(
                 project_id=project.id, response_id=response.id,
                 feature_name=req.title, change_type="remove",
@@ -656,7 +750,14 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         known.add(_norm(spec["text"]))
 
     response.summary = _summarise(ex, answered, conflicts, changes)
-    response.analysis_json = json.dumps({"answered": answered, "new_questions": new_qs}, ensure_ascii=False)
+    response.analysis_json = json.dumps({
+        "answered": answered, "new_questions": new_qs,
+        "scope_intents": [
+            {"item": f.title, "field": f.field, "intent": f.intent.action, "quote": f.intent.quote,
+             "phase": f.intent.phase, "condition": f.intent.condition}
+            for f in ex.findings if f.intent and f.field in {"feature", "payment_gateway"}
+        ],
+    }, ensure_ascii=False)
     project.status = "clarifying"
     db.commit()
 
@@ -671,6 +772,40 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         "scope_changes": changes,
         "new_questions": new_qs,
     }
+
+
+PROVIDER_SCOPE_PREFIX = "Payment provider: "
+
+
+def _propose_provider_change(db: Session, project: Project, response: ClientResponse, ex,
+                             current: Requirement | None) -> dict | None:
+    if not current:
+        return None
+    replacement = bool(ex.payment_provider and _norm(ex.payment_provider) != _norm(current.value))
+    outgoing = next((f for f in ex.findings if f.field == "payment_gateway" and f.intent
+                     and f.intent.action in {"exclude", "defer"} and _norm(f.value) == _norm(current.value)), None)
+    if not replacement and not outgoing:
+        return None
+    previous = PROVIDER_SCOPE_PREFIX + current.value
+    kind = "modify" if replacement else "remove"
+    proposed = ("Use " + ex.payment_provider if replacement else
+                "Defer to a future phase" if outgoing.intent.action == "defer" else "Remove from the agreed scope")
+    quote = ex.payment_quote if replacement else outgoing.quote
+    pending = db.scalars(select(ScopeChange).where(
+        ScopeChange.project_id == project.id, ScopeChange.previous_scope == previous,
+        ScopeChange.decision.in_(["pending", "later"]),
+    )).all()
+    for item in pending:
+        if item.proposed_scope == proposed:
+            return {"feature": current.value, "type": kind}
+        item.decision, item.applied, item.decided_at = "no", True, _now()
+    db.add(ScopeChange(
+        project_id=project.id, response_id=response.id, feature_name=current.value,
+        change_type=kind, previous_scope=previous, proposed_scope=proposed,
+        description=f"{previous}. Proposed decision: {proposed}.", quote=quote,
+        price_impact_paise=0,
+    ))
+    return {"feature": current.value, "type": kind}
 
 
 def _budget_quote(db: Session, project: Project) -> str:
@@ -717,7 +852,7 @@ def _summarise(ex, answered, conflicts, changes) -> str:
         bits.append(f"{len(changes)} scope change{'s' if len(changes) != 1 else ''} proposed")
     if conflicts:
         bits.append(f"{len(conflicts)} conflict{'s' if len(conflicts) != 1 else ''} to resolve")
-    if ex.budget_paise:
+    if ex.budget_paise and not any(item["field"] == "budget" for item in conflicts):
         bits.append("budget updated")
     if not bits:
         bits.append("No answers or scope changes detected")
@@ -816,6 +951,28 @@ def decide_scope_change(db: Session, change: ScopeChange, decision: str) -> Scop
 
 
 def _apply_change(db: Session, project: Project, change: ScopeChange):
+    if change.previous_scope.startswith(PROVIDER_SCOPE_PREFIX):
+        current = db.scalars(select(Requirement).where(
+            Requirement.project_id == project.id, Requirement.field == "payment_gateway",
+            Requirement.category == "confirmed", Requirement.status == "active",
+        )).first()
+        if not current or current.value != change.previous_scope.removeprefix(PROVIDER_SCOPE_PREFIX):
+            raise ValueError("The agreed payment provider changed. Review the latest scope before applying this proposal.")
+        if change.change_type == "modify":
+            _apply_answer(db, project, "payment_gateway", change.proposed_scope.removeprefix("Use "),
+                          change.quote, change.response_id)
+        else:
+            current.status = "superseded"
+            response = db.get(ClientResponse, change.response_id)
+            start = response.text.find(change.quote) if response else -1
+            db.add(Requirement(
+                project_id=project.id, field="payment_gateway", title=current.value,
+                value=current.value, category="excluded", quote=change.quote, quote_start=start,
+                quote_end=start + len(change.quote) if start >= 0 else -1,
+                response_id=change.response_id, origin="manual",
+                explanation="Provider removal approved for this scope.",
+            ))
+        return
     key = _norm(change.feature_name)
     req = db.scalars(select(Requirement).where(
         Requirement.project_id == project.id, Requirement.field == "feature",
@@ -848,8 +1005,15 @@ def _apply_change(db: Session, project: Project, change: ScopeChange):
     elif change.change_type == "remove":
         if match:
             match.status = "superseded"
-            match.category = "excluded"
-            match.value = "Removed by approved scope change"
+            response = db.get(ClientResponse, change.response_id)
+            start = response.text.find(change.quote) if response else -1
+            db.add(Requirement(
+                project_id=project.id, field="feature", title=match.title,
+                value="Removed by approved scope change", category="excluded", quote=change.quote,
+                quote_start=start, quote_end=start + len(change.quote) if start >= 0 else -1,
+                response_id=change.response_id, origin="manual",
+                explanation="Scope removal approved by the user.",
+            ))
         price_row = _find_pricing(db, project.id, change.feature_name)
         if price_row:
             price_row.included = False
@@ -997,6 +1161,9 @@ def compose_brief(db: Session, project: Project) -> dict:
         return [r for r in reqs if r.field == field and r.category == category and r.status == "active"]
 
     budget = project.client_budget_paise
+    budget_conflict = db.scalars(select(Conflict).where(
+        Conflict.project_id == project.id, Conflict.field == "budget", Conflict.status == "open",
+    )).first()
     deadline = by("deadline")
     content = by("content_ownership")
     hosting = by("hosting")
@@ -1057,19 +1224,22 @@ def compose_brief(db: Session, project: Project) -> dict:
         "hosting": hosting[0].value if hosting else "To be confirmed",
         "content_ownership": content[0].value if content else "To be confirmed",
         "budget": _fmt_inr(budget) if budget is not None else "To be confirmed",
+        "budget_conflict": {"previous": budget_conflict.previous_value, "proposed": budget_conflict.new_value}
+        if budget_conflict else None,
         "deadline": deadline[0].value if deadline else "To be confirmed",
         "acceptance_criteria": acceptance[0].value if acceptance else "To be confirmed",
         "definition_of_done": dod[0].value if dod else "To be confirmed",
         "outstanding_decisions": [r.title for r in unresolved],
         "open_requirements": [
             {"title": r.title, "field": r.field, "value": r.value,
-             "category": r.category, "explanation": r.explanation}
+             "category": r.category, "explanation": r.explanation, "origin": r.origin, "quote": r.quote}
             for r in unclear + missing
         ],
         "client_questions": [q.text for q in questions],
         "out_of_scope": [r.title for r in excluded],
         "proposed_scope": [
             {"feature": c.feature_name, "type": c.change_type,
+             "detail": c.proposed_scope if c.previous_scope.startswith(PROVIDER_SCOPE_PREFIX) else "",
              "price_impact": _fmt_inr(c.price_impact_paise) if c.price_impact_paise else ""}
             for c in pending
         ],

@@ -569,7 +569,7 @@ function RequirementCard({
           req.value !== "Requested" ? (
             <span className="text-[13px] text-muted">· {req.value}</span>
           ) : null}
-          {req.origin === "llm" ? <Badge tone="info">AI</Badge> : null}
+          {req.origin === "ai_reviewed" ? <Badge tone="info">Verified against request</Badge> : null}
           {req.origin === "manual" ? <Badge>Edited</Badge> : null}
           <span className="mono ml-auto hidden text-[12px] uppercase tracking-wider text-faint sm:inline">
             {req.field.replace(/_/g, " ")}

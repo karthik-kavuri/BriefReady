@@ -42,6 +42,106 @@ BARE_NO = re.compile(
     re.I,
 )
 
+_ACTION = r"add|include|build|remove|drop|exclude|keep|leave|use|switch|replace|defer|postpone|move|enable|disable|need|want"
+_SCOPE_BOUNDARY = re.compile(
+    rf"[;]|,?\s*\b(?:but|though|however|whereas|although)\b\s*"
+    rf"|(?:,\s*|\s+and\s+)(?=(?:(?:we|you|they|i)\s+(?:will\s+|should\s+|must\s+)?)?(?:{_ACTION})\b)"
+    r"|,\s*(?=not\b)(?!not\s+only\b)",
+    re.I,
+)
+_PHASE = re.compile(
+    r"\b(?:(?:this|current|first|next|future|later)\s+phase|phase\s+(?:\d+|one|two|three|four|i{1,3}|iv)\b"
+    r"|(?:this|next|current)\s+release|(?:a\s+)?future\s+release|later)\b", re.I,
+)
+_FUTURE_PHASE = re.compile(r"\b(?:next|future|later|phase\s+(?:[2-9]\d*|1\d+|two|three|four|ii|iii|iv)\b)", re.I)
+_CONDITION_TAIL = re.compile(r"\b(?:(?:only\s+)?if|unless|provided(?:\s+that)?|assuming|subject to|depending on)\b", re.I)
+_HISTORY = re.compile(
+    r"\b(?:(?:have|has|had|we['’]ve|i['’]ve)\s+(?:previously\s+)?used|used\s+to\s+use|previously|in the past)\b",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class ScopeIntent:
+    action: str
+    quote: str
+    start: int
+    end: int
+    phase: str = ""
+    condition: str = ""
+
+    @property
+    def category(self) -> str:
+        if self.action == "exclude":
+            return "excluded"
+        if self.action in {"include", "replace"}:
+            return "confirmed"
+        return "unclear"
+
+
+def scope_intent(text: str, start: int, end: int, *, provider: bool = False) -> ScopeIntent:
+    """Read the controlling clause for one reference, including a shared trailing qualifier."""
+    left, right = _sentence_bounds(text, start, end)
+    sentence = text[left:right]
+    clause_left, clause_right = left, right
+    for boundary in _SCOPE_BOUNDARY.finditer(sentence):
+        if left + boundary.end() <= start:
+            prefix = text[clause_left:left + boundary.start()].strip()
+            if boundary.group().lstrip().startswith(",") and (
+                _CONDITION_TAIL.match(prefix)
+                or re.fullmatch(r"(?:in|for|during)\s+.+", prefix, re.I) and _PHASE.fullmatch(prefix.split(maxsplit=1)[1])
+            ):
+                continue
+            clause_left = left + boundary.end()
+        elif left + boundary.start() >= end:
+            clause_right = left + boundary.start()
+            break
+    raw = text[clause_left:clause_right]
+    quote = raw.strip(" ,\t\n\r")
+    clause_left += len(raw) - len(raw.lstrip(" ,\t\n\r"))
+    before, after = text[clause_left:start], text[end:clause_right]
+    modifier = classify_modifier(quote, start - clause_left, end - clause_left)
+    phase = _PHASE.search(quote)
+    condition = _CONDITION_TAIL.search(quote)
+    condition_text = ""
+    if condition:
+        condition_end = quote.find(",", condition.end(), max(condition.end(), start - clause_left))
+        condition_text = quote[condition.start():condition_end if condition_end >= 0 else len(quote)].rstrip(".!?")
+    exclusion = (
+        modifier == "negated"
+        or re.search(r"^\s*not\s+(?!only\b)", before, re.I)
+        or NEGATION.search(before)
+        or BARE_NO.search(before)
+        or re.search(r"\b(?:out of (?:scope|(?:this|the current|the first|the next) (?:phase|release)|phase\s+\w+)|out|off the table)\s*[.!?]*\s*$", after, re.I)
+    )
+    replace = re.search(r"\b(?:replace|swap)\b.+?\b(?:with|for)\s+", before, re.I)
+    replacing_old = re.search(r"\b(?:replace|swap)\b", before, re.I) and re.search(r"\b(?:with|for)\b", after, re.I)
+    if condition:
+        action = "conditional"
+    elif exclusion or replacing_old:
+        action = "exclude"
+    elif _FUTURE_PHASE.search(quote) or re.search(r"\b(?:defer|postpone)\b", before, re.I):
+        action = "defer"
+    elif modifier == "conditional":
+        action = "conditional"
+    elif modifier == "uncertain":
+        action = "unclear"
+    elif _HISTORY.search(quote):
+        action = "background"
+    elif replace or re.search(r"\bswitch\s+to\s+", before, re.I):
+        action = "replace"
+    elif provider and not (
+        re.search(r"\b(?:use|choose|integrate|enable|keep|support|add|set up|go with|prefer|using|via|with)\b|\b(?:gateway|provider|payments?)\s*:", before, re.I)
+        or re.match(r"\s+for\s+(?:online\s+)?payments?\b", after, re.I)
+    ):
+        action = "background"
+    elif re.fullmatch(r"[\s.!?]*", before + after):
+        action = "background"
+    else:
+        action = "include"
+    return ScopeIntent(action, quote, clause_left, clause_left + len(quote),
+                       phase.group() if phase else "", condition_text)
+
 # Words too generic to be evidence on their own.
 STOP_FRAGMENT = re.compile(r"^(what|it|this|that|these|those|they|we|you|i|and|or|the|a|an)$", re.I)
 

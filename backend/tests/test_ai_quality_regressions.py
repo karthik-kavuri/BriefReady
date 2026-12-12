@@ -28,6 +28,61 @@ def test_ai_receives_masked_source(monkeypatch):
     assert 'API key' not in seen[0]
 
 
+def test_reviewed_unclear_statements_follow_each_client_message(client, monkeypatch):
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "extract_requirements", lambda source, **kwargs: [])
+    monkeypatch.setattr(ai, "review_questions", lambda *args, **kwargs: {"reviews": [], "added_questions": []})
+    expected = {
+        "ASAP": "The clothing store needs an exact launch date for the seasonal sale.",
+        "modern": "The photography portfolio needs examples of the preferred gallery style.",
+        "soon": "The date for opening the new appointment calendar needs confirmation.",
+    }
+
+    def review(candidates, source, context):
+        assert all(item["quote"] in source for item in candidates)
+        return [
+            {"id": item["id"], "approved": item["quote"] in expected,
+             "statement": expected.get(item["quote"], "")}
+            for item in candidates
+        ] + [{"id": 999, "approved": True, "statement": "Stripe has already been agreed."}]
+
+    monkeypatch.setattr(ai, "review_unclear_requirements", review)
+    for text, quote in (
+        ("Build a fast clothing store ASAP for our seasonal sale.", "ASAP"),
+        ("Build a modern portfolio for a photographer with a gallery.", "modern"),
+    ):
+        result = client.post("/api/projects", json={"request_text": text})
+        assert result.status_code == 201
+        project = result.json()
+        assert project["diagnostic"]["unclear_review"]["approved"] == 1
+        reviewed = [item for item in project["requirements"] if item["origin"] == "ai_reviewed"]
+        assert [(item["quote"], item["explanation"]) for item in reviewed] == [(quote, expected[quote])]
+        pid = project["id"]
+        snapshot = client.post(f"/api/projects/{pid}/brief/approve", json={}).json()["version"]["sections"]
+        assert any(item["explanation"] == expected[quote] and item["origin"] == "ai_reviewed"
+                   for item in snapshot["open_requirements"])
+
+    reply = client.post(f"/api/projects/{pid}/responses",
+                        json={"text": "The appointment calendar should open soon."})
+    assert reply.status_code == 201
+    assert any(item["source_kind"] == "response" and item["origin"] == "ai_reviewed"
+               and item["explanation"] == expected["soon"] for item in reply.json()["project"]["requirements"])
+
+
+def test_unclear_review_outage_does_not_mark_templates_as_verified(monkeypatch):
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "extract_requirements", lambda source: [])
+
+    def unavailable(*args):
+        raise ai.AIUnavailable("timeout")
+
+    monkeypatch.setattr(ai, "review_unclear_requirements", unavailable)
+    extraction, diagnostic = analyze("Build a modern site ASAP.")
+    assert diagnostic["unclear_review"] == {"status": "unavailable", "approved": 0}
+    assert any(item.category == "unclear" for item in extraction.findings)
+    assert all(item.origin != "ai_reviewed" for item in extraction.findings)
+
+
 def test_budget_conflict_does_not_pick_largest():
     source = 'Our budget is INR 40,000. Our budget is INR 80,000.'
     ex = rules.extract(source)

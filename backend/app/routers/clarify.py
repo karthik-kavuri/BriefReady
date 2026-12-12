@@ -170,6 +170,9 @@ def decide(
     row = owned(db, ScopeChange, change_id, session)
     if row.applied:
         raise HTTPException(status_code=409, detail="This change has already been decided")
-    workspace.decide_scope_change(db, row, payload.decision)
+    try:
+        workspace.decide_scope_change(db, row, payload.decision)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     project = db.get(Project, row.project_id)
     return {"change": ser_scope_change(row), "project": workspace_payload(db, project)}

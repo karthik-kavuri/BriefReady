@@ -20,6 +20,9 @@ class AIItem(BaseModel):
     value: str = ""
     quote: str = ""
     explanation: str = ""
+    intent: Literal["include", "exclude", "defer", "conditional", "replace", "unclear"] | None = None
+    phase: str = ""
+    condition: str = ""
 
     @field_validator("category")
     @classmethod

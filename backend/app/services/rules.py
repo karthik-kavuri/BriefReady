@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dc_field
 
-from app.services.evidence import classify_modifier, validate_quote, _sentence_bounds
+from app.services.evidence import ScopeIntent, classify_modifier, scope_intent, validate_quote, _sentence_bounds
 
 # --------------------------------------------------------------------------
 # Lexicons
@@ -19,7 +19,7 @@ from app.services.evidence import classify_modifier, validate_quote, _sentence_b
 FEATURES: list[tuple[str, str, str]] = [
     ("Google login", r"\b(google\s+(?:login|sign[- ]?in|auth\w*)|oauth|sign\s+in\s+with\s+google)\b", "feature"),
     ("User accounts", r"\b(login|log[- ]?in|sign[- ]?in|signup|sign[- ]?up|user accounts?|authentication|registration)\b", "feature"),
-    ("Online payments", r"\b(online payments?|payment (?:gateway|integration|system|provider)|accept payments?|razorpay|stripe|paypal|paytm|phonepe|cashfree|upi)\b", "feature"),
+    ("Online payments", r"\b(online payments?|payment (?:gateway|integration|system|provider)|accept payments?|upi)\b", "feature"),
     ("Admin dashboard", r"\b(admin(?:istrator)?\s+(?:dashboard|panel|portal|area)|cms|back\s?office)\b", "feature"),
     ("Live order tracking", r"\b(live (?:order )?tracking|order tracking|real[- ]time tracking|tracking system|shipment tracking)\b", "feature"),
     ("Mobile support", r"\b(mobile (?:support|friendly|responsive|app|version)|responsive (?:design|layout|site)|android|ios|android and ios|mobile[- ]first)\b", "feature"),
@@ -79,6 +79,7 @@ PAYMENT_PROVIDERS = [
     ("PhonePe", r"\bphonepe\b"),
     ("Cashfree", r"\bcashfree\b"),
 ]
+HOST_PLATFORM = re.compile(r"\b(?:vercel|netlify|railway|digitalocean|aws|cloudflare|render\.com)\b", re.I)
 
 MISSING_LIBRARY: dict[str, tuple[str, int, str]] = {
     # field: (question, priority, why it matters)
@@ -178,6 +179,7 @@ class Finding:
     priority: int = 3
     price_hint_paise: int = 0
     canonical_key: str = ""
+    intent: ScopeIntent | None = None
 
 
 @dataclass
@@ -276,7 +278,7 @@ def extract(text: str) -> Extraction:
     # ---- features -----------------------------------------------------
     for canonical, pattern, fld in FEATURES:
         for m in re.finditer(pattern, text, re.I):
-            modifier = classify_modifier(text, m.start(), m.end())
+            intent = scope_intent(text, m.start(), m.end())
             span = m.group(0)
             span_start = m.start()
             # Skip "Website" when part of a longer, more specific concept.
@@ -331,29 +333,37 @@ def extract(text: str) -> Extraction:
                     ckey = "feature:website"
                     seen_key = "Website"
             elif canonical_name in seen:
+                previous = seen[canonical_name]
+                if previous.intent and previous.intent.category != intent.category and intent.action != "background":
+                    previous.category = "unclear"
+                    previous.explanation = "The client gave conflicting instructions about this item."
+                    previous.intent = ScopeIntent("unclear", intent.quote, intent.start, intent.end, intent.phase, intent.condition)
+                    previous.quote, previous.start, previous.end = intent.quote, intent.start, intent.end
                 continue
 
-            if modifier == "negated":
+            if intent.action == "background":
+                continue
+            if intent.action == "exclude":
                 ex.excluded.add(canonical_name)
                 seen[seen_key] = Finding(
                     field=fld,
                     title=canonical_name,
                     value="Explicitly excluded by the client",
                     category="excluded",
-                    quote=span, start=span_start, end=m.end(),
+                    quote=intent.quote, start=intent.start, end=intent.end, intent=intent,
                     explanation=f"The request says {canonical_name.lower()} is not needed, so it must not appear as a deliverable.",
                     confidence=0.9,
                     canonical_key=ckey,
                 )
                 continue
-            if modifier in {"conditional", "uncertain"}:
+            if intent.category == "unclear":
                 seen[seen_key] = Finding(
                     field=fld,
                     title=canonical_name,
                     value="Possible future feature, not confirmed",
                     category="unclear",
-                    quote=span, start=span_start, end=m.end(),
-                    explanation=f"The client mentions {canonical_name.lower()} conditionally; confirm whether it is in this project.",
+                    quote=intent.quote, start=intent.start, end=intent.end, intent=intent,
+                    explanation=describe_intent(canonical_name, intent),
                     confidence=0.65,
                     canonical_key=ckey,
                 )
@@ -368,7 +378,15 @@ def extract(text: str) -> Extraction:
                 explanation="Stated directly in the request.",
                 confidence=0.85,
                 canonical_key=ckey,
+                intent=intent,
             )
+
+    if "Admin dashboard" not in seen:
+        for match in re.finditer(r"\b(?:keep|leave|remove|drop|exclude|defer)\s+(?:the\s+)?(dashboard)\b", text, re.I):
+            intent = scope_intent(text, *match.span(1))
+            seen["Admin dashboard"] = Finding("feature", "Admin dashboard", "Dashboard scope",
+                intent.category, intent.quote, intent.start, intent.end, intent=intent,
+                canonical_key="feature:admin_dashboard")
 
     # Specificity cleanup: Google login supersedes generic login.
     if "Google login" in seen and "User accounts" in seen:
@@ -566,21 +584,37 @@ def extract(text: str) -> Extraction:
             ex.page_count = None
 
     # ---- payment provider ---------------------------------------------
-    for name, pattern in PAYMENT_PROVIDERS:
-        m = re.search(pattern, text, re.I)
-        if m:
-            modifier = classify_modifier(text, m.start(), m.end())
-            category = "excluded" if modifier == "negated" else "unclear" if modifier in {"conditional", "uncertain"} else "confirmed"
-            if category == "confirmed":
-                ex.payment_provider = name
-                ex.payment_quote = m.group(0)
-            seen["payment_gateway"] = Finding(
-                field="payment_gateway", title="Payment provider",
-                value=name, category=category,
-                quote=m.group(0), start=m.start(), end=m.end(),
-                explanation="The named provider is " + ("confirmed." if category == "confirmed" else "excluded." if category == "excluded" else "not yet confirmed."),
-                confidence=0.9,
+    providers = payment_intents(text)
+    requested = [f for f in providers if f.category == "confirmed"]
+    if len(requested) == 1:
+        provider = requested[0]
+        ex.payment_provider, ex.payment_quote = provider.value, provider.quote
+        if "Online payments" not in seen:
+            seen["Online payments"] = Finding(
+                "feature", "Online payments", "Requested", "confirmed",
+                provider.quote, provider.start, provider.end,
+                explanation=f"The client selected {provider.value} for online payments.",
+                intent=provider.intent, canonical_key="feature:online_payments",
             )
+            ex.has_payments = True
+    elif "Online payments" not in seen:
+        tentative = next((f for f in providers if f.category == "unclear"), None)
+        if tentative:
+            seen["Online payments"] = Finding(
+                "feature", "Online payments", "Not confirmed for this phase", "unclear",
+                tentative.quote, tentative.start, tentative.end, explanation=tentative.explanation,
+                canonical_key="feature:online_payments",
+            )
+    seen.update({f"payment_gateway:{f.value.lower()}": f for f in providers})
+
+    for payment in re.finditer(r"\b(?:cash on delivery|pay (?:in )?cash (?:on|at) delivery)\b", text, re.I):
+        intent = scope_intent(text, *payment.span())
+        if intent.action == "include":
+            seen["order_payment_method"] = Finding(
+                "order_payment_method", "Order payment method", "Cash on delivery", "confirmed",
+                intent.quote, intent.start, intent.end, intent=intent,
+            )
+            break
 
     # ---- responsibilities ---------------------------------------------
     content_owner = ""
@@ -597,7 +631,8 @@ def extract(text: str) -> Extraction:
             content_owner = quote
             seen["content_ownership"] = Finding(
                 field="content_ownership", title="Content ownership",
-                value=_topic_owner(sentence, cm.start()), category="confirmed",
+                value=quote if re.search(r"\b(?:write|prepare|supply|provide)\b[^.!?]*\bdescriptions?\b", quote, re.I)
+                else _topic_owner(sentence, cm.start()), category="confirmed",
                 quote=quote, start=start, end=start + len(quote),
                 explanation="The request states who supplies the content.", confidence=0.8,
             )
@@ -615,6 +650,13 @@ def extract(text: str) -> Extraction:
                 quote=quote, start=start, end=start + len(quote),
                 explanation="The request states who handles hosting.", confidence=0.75,
             )
+
+    for platform in HOST_PLATFORM.finditer(text):
+        intent = scope_intent(text, *platform.span(), provider=True)
+        if intent.action in {"include", "replace"} and re.search(r"\b(?:host\w*|deploy\w*)\b", intent.quote, re.I):
+            seen["hosting"] = Finding("hosting", "Hosting and domain", platform.group(), "confirmed",
+                intent.quote, intent.start, intent.end, intent=intent)
+            break
 
     # A deployment constraint can specify the environment without assigning an owner.
     if "hosting" not in seen:
@@ -676,7 +718,7 @@ def extract(text: str) -> Extraction:
     if "page_count" not in seen and ex.has_website:
         seen["page_count"] = _missing("page_count", "Page count",
                                       "A website is requested but no pages are listed.")
-    if "payment_gateway" not in seen and "Online payments" in seen and seen["Online payments"].category != "excluded":
+    if ex.has_payments and not has("payment_gateway"):
         seen["payment_gateway"] = _missing("payment_gateway", "Payment provider",
                                            "Payments are requested but no provider is named.")
     if ("design_direction" not in seen and not has("design_direction")
@@ -698,6 +740,40 @@ def extract(text: str) -> Extraction:
     order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}
     ex.findings.sort(key=lambda f: (order.get(f.category, 9), -f.confidence, f.title))
     return ex
+
+
+def payment_intents(text: str) -> list[Finding]:
+    providers: list[Finding] = []
+    for name, pattern in PAYMENT_PROVIDERS:
+        intents = [scope_intent(text, *match.span(), provider=True) for match in re.finditer(pattern, text, re.I)]
+        actionable = [intent for intent in intents if intent.action != "background"]
+        if not actionable:
+            continue
+        intent = actionable[-1]
+        if any(item.category != intent.category for item in actionable):
+            intent = ScopeIntent("unclear", intent.quote, intent.start, intent.end, intent.phase, intent.condition)
+        providers.append(Finding("payment_gateway", name, name, intent.category,
+            intent.quote, intent.start, intent.end, explanation=describe_intent(name, intent),
+            confidence=0.9, intent=intent))
+    if sum(item.category == "confirmed" for item in providers) > 1:
+        for item in providers:
+            if item.category == "confirmed":
+                item.category = "unclear"
+                item.intent = ScopeIntent("unclear", item.quote, item.start, item.end)
+                item.explanation = "More than one provider was named. Confirm which provider to use."
+    return providers
+
+
+def describe_intent(name: str, intent: ScopeIntent) -> str:
+    if intent.action == "defer":
+        return f"{name} is deferred to {intent.phase or 'a later phase'}."
+    if intent.action == "conditional":
+        return f"{name} is conditional: {intent.condition or intent.quote.rstrip('.!?')}."
+    if intent.action == "exclude":
+        return f"{name} is outside {intent.phase or 'the requested scope'}."
+    if intent.action == "unclear":
+        return f"The requested scope for {name} needs review."
+    return f"The client selected {name}."
 
 
 def _missing(field: str, title: str, why: str) -> Finding:

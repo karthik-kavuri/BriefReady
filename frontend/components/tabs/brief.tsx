@@ -73,6 +73,7 @@ export function BriefTab({
   const [draft, setDraft] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [downloading, setDownloading] = React.useState(false);
+  const [reviewingRequirements, setReviewingRequirements] = React.useState(false);
   const [approveOpen, setApproveOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [compare, setCompare] = React.useState<{
@@ -103,6 +104,24 @@ export function BriefTab({
   const sections = brief?.sections ?? {};
   const edited = brief?.edited_fields ?? [];
   const savedBriefs = project.versions.filter((item) => item.status === "approved");
+  const pendingReview = project.requirements.some((item) => item.status === "active" &&
+    item.category === "unclear" && !["ai_reviewed", "ai_rejected"].includes(item.origin));
+
+  const reviewRequirements = async () => {
+    setReviewingRequirements(true);
+    try {
+      const updated = await api.reanalyze(project.id);
+      onChange(updated);
+      const approved = updated.diagnostic?.unclear_review?.approved ?? 0;
+      push(approved
+        ? { title: "Unclear requirements reviewed", tone: "success" }
+        : { title: "No new statements verified", tone: "info" });
+    } catch (error) {
+      push({ title: "Could not review requirements", description: error instanceof Error ? error.message : "", tone: "error" });
+    } finally {
+      setReviewingRequirements(false);
+    }
+  };
 
   const review = (kind: "brief" | "checklist", versionId?: string) =>
     async (text: string) => (await api.reviewShare(project.id, kind, text, versionId)).text;
@@ -184,6 +203,16 @@ export function BriefTab({
   return (
     <div className="workspace-columns grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-3">
+        {pendingReview && (
+          <Alert tone="warn">
+            Some unclear findings are awaiting verification. Review the original request to update the brief.
+            <div className="mt-2">
+              <Button size="sm" variant="secondary" onClick={reviewRequirements} loading={reviewingRequirements}>
+                Review request
+              </Button>
+            </div>
+          </Alert>
+        )}
         {brief.stale ? (
           <Alert tone="warn">
             This project changed, but you have edited this

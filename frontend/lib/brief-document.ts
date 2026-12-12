@@ -38,6 +38,10 @@ export function briefText(sections: BriefSections, projectName: string, project?
         .sort((a, b) => b.priority - a.priority).map((item) => item.text)
     : sections.client_questions ?? [];
   const deliverables = project?.deliverables ?? sections.deliverables ?? [];
+  const budgetConflict = project
+    ? project.conflicts.find((item) => item.field === "budget" && item.status === "open")
+    : sections.budget_conflict;
+  const formatBudget = (value: string) => value.replace(/^INR\s+(?=\d)/i, "₹");
   const objective = sections.features?.find((item) => item.title === "Project objective");
   const overview = objective?.evidence && sections.overview === "Build project objective."
     ? objective.evidence
@@ -52,7 +56,7 @@ export function briefText(sections: BriefSections, projectName: string, project?
   };
 
   const facts = [
-    ["Budget", sections.budget?.replace(/^INR\s+(?=\d)/i, "₹")],
+    ["Budget", !budgetConflict && sections.budget ? formatBudget(sections.budget) : undefined],
     ["Delivery deadline", sections.deadline],
     ["Hosting and domain", sections.hosting],
     ["Who supplies text and images", sections.content_ownership],
@@ -73,13 +77,21 @@ export function briefText(sections: BriefSections, projectName: string, project?
     }),
   ]);
   list("Confirmed requirements", confirmed);
-  list("Unclear requirements", unique((open ?? []).filter((item) => item.category === "unclear").map((item) => {
-    const wording = item.title.replace(/^Vague term:\s*/i, "");
-    const explanation = item.field === "deadline" ? "The exact delivery date needs confirmation."
-      : item.field === "design_direction" ? "The preferred visual style needs confirmation."
-      : item.explanation;
-    return explanation ? `${wording} — ${explanation}` : wording;
-  })));
+  list("Unclear requirements", unique((open ?? [])
+    .filter((item) => item.category === "unclear" && item.origin === "ai_reviewed")
+    .map((item) => item.explanation)));
+  list("Scope to review", unique((open ?? [])
+    .filter((item) => item.category === "unclear" && item.origin === "scope_review")
+    .map((item) => item.quote ? `${item.title} — “${item.quote}”` : item.title)));
+
+  if (budgetConflict) {
+    const pending = "new_value" in budgetConflict ? budgetConflict.new_value : budgetConflict.proposed;
+    const previous = "previous_value" in budgetConflict ? budgetConflict.previous_value : budgetConflict.previous;
+    list("Budget decision pending", [
+      `Previous client budget: ${formatBudget(previous)}.`,
+      `Latest client request: ${formatBudget(pending)}. Confirm the revised budget before updating the estimate.`,
+    ]);
+  }
 
   const resolved: Record<string, string | undefined> = {
     budget: sections.budget,
@@ -90,7 +102,8 @@ export function briefText(sections: BriefSections, projectName: string, project?
     definition_of_done: sections.definition_of_done,
   };
   const missing = open
-    ? open.filter((item) => (item.category === "missing" || item.field === "deadline") &&
+    ? open.filter((item) => (item.category === "missing" ||
+      (item.field === "deadline" && item.origin === "ai_reviewed")) &&
       !known(resolved[item.field]))
       .map((item) => decisionLabels[item.field] ?? item.title)
     : (sections.outstanding_decisions ?? []).map((label) => ({
@@ -109,7 +122,7 @@ export function briefText(sections: BriefSections, projectName: string, project?
   list("Out of scope", sections.out_of_scope ?? []);
   list("Proposed changes", (sections.proposed_scope ?? []).map((item) => {
     const action = item.type === "remove" ? "Remove" : item.type === "modify" ? "Change" : "Add";
-    return `${action} ${item.feature}${item.price_impact ? ` (${item.price_impact})` : ""}`;
+    return `${action} ${item.feature}${item.detail ? ` — ${item.detail}` : ""}${item.price_impact ? ` (${item.price_impact})` : ""}`;
   }));
   list("Proposed deliverables", unique(deliverables.filter((item) => item.origin !== "confirmed").map((item) => item.text)));
   if (sections.commercial_terms?.trim()) {

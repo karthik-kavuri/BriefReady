@@ -65,6 +65,7 @@ export interface ClientResponse {
       answer: string;
     }[];
     new_questions?: string[];
+    scope_intents?: { item: string; field: string; intent: string; quote: string; phase: string; condition: string }[];
   };
   created_at: string;
 }
@@ -116,14 +117,16 @@ export interface BriefSections {
   technical_requirements?: { title: string; value: string }[];
   commercial_terms?: string;
   budget?: string;
+  budget_conflict?: { previous: string; proposed: string } | null;
   deadline?: string;
   acceptance_criteria?: string;
   definition_of_done?: string;
   outstanding_decisions?: string[];
-  open_requirements?: Pick<Requirement, "title" | "field" | "value" | "category" | "explanation">[];
+  open_requirements?: (Pick<Requirement, "title" | "field" | "value" | "category" | "explanation"> &
+    Partial<Pick<Requirement, "origin" | "quote">>)[];
   client_questions?: string[];
   out_of_scope?: string[];
-  proposed_scope?: { feature: string; type: string; price_impact: string }[];
+  proposed_scope?: { feature: string; type: string; price_impact: string; detail?: string }[];
   estimate?: { total: string; essential: string; optional: string };
   [key: string]: unknown;
 }
@@ -210,6 +213,7 @@ export interface Diagnostic {
   ai_rejected_quote?: number;
   ai_downgraded?: number;
   ai_duplicate?: number;
+  unclear_review?: { status: string; approved: number };
 }
 
 export interface OptimizeResult {
