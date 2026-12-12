@@ -1,0 +1,179 @@
+"""Regression tests for the unified hybrid analysis, merge-once/price-once, and question review pipeline."""
+from __future__ import annotations
+
+from app.services import ai, extraction, questions, rules
+
+BAKERY_PROMPT = (
+    "Build a 4-page bakery website with a product catalogue, a contact form, and mobile support. "
+    "We will provide the photos. Our budget is ₹40,000. Add online checkout only if budget allows."
+)
+
+
+def test_bakery_prompt_rules_and_hybrid_merge(client, monkeypatch):
+    # Simulate AI returning "Bakery website" + confirmed items + conditional checkout
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        ai,
+        "extract_requirements",
+        lambda text, context="": [
+            {"title": "Bakery website", "field": "feature", "category": "confirmed", "quote": "bakery website"},
+            {"title": "Product catalogue", "field": "feature", "category": "confirmed", "quote": "product catalogue"},
+            {"title": "Contact form", "field": "feature", "category": "confirmed", "quote": "contact form"},
+            {"title": "Mobile support", "field": "feature", "category": "confirmed", "quote": "mobile support"},
+            {"title": "Checkout flow", "field": "feature", "category": "confirmed", "quote": "online checkout"},
+        ],
+    )
+    monkeypatch.setattr(ai, "review_questions", lambda cands, text, context="": [
+        {"id": c["id"], "decision": "keep", "priority": c["default_priority"], "reason": "Valid open gap."}
+        for c in cands
+    ])
+
+    r = client.post("/api/projects", json={"request_text": BAKERY_PROMPT})
+    assert r.status_code == 201
+    p = r.json()
+    pid = p["id"]
+
+    # Budget and totals
+    assert p["budget_paise"] == 4_000_000
+    pricing_by_name = {pr["name"]: pr for pr in p["pricing"]}
+    assert "Bakery website" in pricing_by_name
+    assert "Website" not in pricing_by_name
+    assert pricing_by_name["Bakery website"]["price_paise"] == 1_200_000  # ₹12,000
+    assert pricing_by_name["Product catalogue"]["price_paise"] == 600_000  # ₹6,000
+    assert pricing_by_name["Contact form"]["price_paise"] == 150_000       # ₹1,500
+    assert pricing_by_name["Mobile support"]["price_paise"] == 900_000     # ₹9,000
+    assert "Checkout flow" not in pricing_by_name
+    assert p["totals"]["total_paise"] == 2_850_000  # ₹28,500
+
+    # Checkout must be conditional/unclear (downgraded by semantic gate)
+    by_title = {req["title"]: req for req in p["requirements"]}
+    assert by_title["Bakery website"]["category"] == "confirmed"
+    assert by_title["Checkout flow"]["category"] == "unclear"
+
+    # No questions re-asking budget, page_count, or content_ownership
+    q_fields = {q["field"] for q in p["questions"]}
+    assert "budget" not in q_fields
+    assert "page_count" not in q_fields
+    assert "content_ownership" not in q_fields
+
+    # Checkout question ranks above cosmetic preferences (priority >= 4 > design_direction/hosting 3)
+    checkout_q = next(q for q in p["questions"] if "Checkout flow" in q["text"])
+    assert checkout_q["priority"] >= 4
+
+    # Brief and deliverables contain one website
+    deliv_texts = [d["text"] for d in p["deliverables"]]
+    assert deliv_texts.count("Bakery website") == 1
+    assert "Website" not in deliv_texts
+    assert "Checkout flow" not in deliv_texts
+
+    # Save approved snapshot
+    app_r = client.post(f"/api/projects/{pid}/brief/approve", json={"note": "v1 approved"})
+    assert app_r.status_code == 201
+    v1_id = app_r.json()["version"]["id"]
+
+    # Follow-up reply
+    reply = "Our budget is now ₹35,000. Include online checkout. We’ll keep supplying the photos."
+    r2 = client.post(f"/api/projects/{pid}/responses", json={"text": reply})
+    assert r2.status_code == 201
+    ws = r2.json()["project"]
+
+    # Budget conflict surfaced, not silently overwritten
+    assert any(c["field"] == "budget" and c["previous_value"] == "INR 40,000" and c["new_value"] == "INR 35,000"
+               for c in ws["conflicts"])
+    assert ws["budget_paise"] == 4_000_000
+
+    # Checkout is a pending scope change, NOT priced yet, and checkout question is linked/resolved
+    checkout_sc = next(c for c in ws["scope_changes"] if c["feature_name"] == "Checkout flow")
+    assert checkout_sc["decision"] == "pending"
+    assert not any(pr["name"] == "Checkout flow" for pr in ws["pricing"])
+    checkout_qs = [q for q in ws["questions"] if "Checkout flow" in q["text"]]
+    assert len(checkout_qs) == 1
+    assert checkout_qs[0]["status"] == "answered"
+
+    # Approved snapshot stays intact
+    v1 = next(v for v in ws["versions"] if v["id"] == v1_id)
+    assert v1["sections"]["budget"] == "INR 40,000"
+
+
+def test_reply_referring_to_the_website_does_not_create_second_site(client):
+    r = client.post("/api/projects", json={"request_text": BAKERY_PROMPT})
+    pid = r.json()["id"]
+    r2 = client.post(
+        f"/api/projects/{pid}/responses",
+        json={"text": "We need the website within 30 days from approval."},
+    )
+    assert r2.status_code == 201
+    ws = r2.json()["project"]
+    assert not any(
+        sc["change_type"] == "add" and "website" in sc["feature_name"].lower()
+        for sc in ws["scope_changes"]
+    )
+    assert len([pr for pr in ws["pricing"] if "website" in pr["name"].lower()]) == 1
+
+
+def test_two_genuinely_separate_websites_stay_separate(client):
+    r = client.post(
+        "/api/projects",
+        json={"request_text": "Build a marketing website and a separate wholesale website."},
+    )
+    assert r.status_code == 201
+    p = r.json()
+    site_titles = [req["title"] for req in p["requirements"] if req["field"] == "feature" and "website" in req["title"].lower()]
+    assert len(site_titles) == 2
+    assert len([pr for pr in p["pricing"] if "website" in pr["name"].lower()]) == 2
+
+
+def test_reanalysis_preserves_manual_price_and_approved_snapshot(client):
+    r = client.post("/api/projects", json={"request_text": BAKERY_PROMPT})
+    p = r.json()
+    pid = p["id"]
+    bakery_price_row = next(pr for pr in p["pricing"] if pr["name"] == "Bakery website")
+    client.patch(f"/api/pricing/{bakery_price_row['id']}", json={"price_inr": 18000})
+    app_r = client.post(f"/api/projects/{pid}/brief/approve", json={"note": "Locked"})
+    v1_id = app_r.json()["version"]["id"]
+
+    # Re-analyze
+    r2 = client.post(f"/api/projects/{pid}/reanalyze")
+    assert r2.status_code == 200
+    ws = r2.json()
+    bakery_after = next(pr for pr in ws["pricing"] if pr["name"] == "Bakery website")
+    assert bakery_after["price_paise"] == 1_800_000
+    assert any(v["id"] == v1_id for v in ws["versions"])
+
+
+def test_explicit_vs_conditional_dates():
+    ex1 = rules.extract("The delivery deadline is January 15, 2027.")
+    dl1 = next(f for f in ex1.findings if f.field == "deadline")
+    assert dl1.category == "confirmed"
+    assert ex1.deadline_text
+
+    ex2 = rules.extract("January 15 if the photos arrive.")
+    dl2 = next(f for f in ex2.findings if f.field == "deadline")
+    assert dl2.category == "unclear"
+    assert ex2.deadline_text == ""
+
+
+def test_question_review_fallback_and_protected_dismissal_guard(monkeypatch):
+    cands = [
+        {"id": "C1", "field": "budget", "text": "What is the maximum budget?", "priority": 5, "status": "open"},
+        {"id": "C2", "field": "hosting", "text": "Who provides hosting?", "priority": 3, "status": "open"},
+    ]
+    # 1. Timeout / exception -> keeps defaults
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "review_questions", lambda *a, **kw: (_ for _ in ()).throw(ai.AIUnavailable("timeout")))
+    kept, diag = questions.review_and_filter(cands, "Build a website.")
+    assert diag["review_status"] == "fallback"
+    assert len(kept) == 2 and kept[0]["priority"] == 5
+
+    # 2. Unsupported dismissal of protected budget question -> blocked
+    monkeypatch.setattr(
+        ai,
+        "review_questions",
+        lambda *a, **kw: [
+            {"id": "C1", "decision": "not_applicable", "priority": 1, "reason": "Skip", "evidence_quote": "Build a website."},
+            {"id": "C2", "decision": "keep", "priority": 2, "reason": "Nice to know"},
+        ],
+    )
+    kept2, diag2 = questions.review_and_filter(cands, "Build a website.")
+    assert diag2["review_status"] == "ok"
+    assert any(q["id"] == "C1" for q in kept2)

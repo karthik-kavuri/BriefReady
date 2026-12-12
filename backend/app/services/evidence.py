@@ -28,7 +28,12 @@ UNCERTAIN = re.compile(
     r"\b(probably|roughly|around|approximately|about|i think|i guess|not sure|flexible|something like)\b",
     re.I,
 )
-CONDITION_IF = re.compile(r"\bif\b[^.]{0,80}\b(then|we|you|i)\b", re.I)
+CONDITION_IF = re.compile(
+    r"\b(?:only\s+if|provided\s+(?:that\s+)?|assuming\s+|subject\s+to\s+|unless\s+"
+    r"|if\s+(?:the|a|an|our|your|my|this|that|it|we|you|i|budget|time|photos?|content|client|team|all)\b"
+    r"|if\b[^.]{0,80}\b(?:then|we|you|i)\b)",
+    re.I,
+)
 # A bare "no" negates a noun phrase ("No online payments", "with no hosting"),
 # but quantity phrases ("no more than 5 pages") must stay plain.
 BARE_NO = re.compile(

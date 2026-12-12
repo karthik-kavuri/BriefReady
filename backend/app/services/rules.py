@@ -123,17 +123,25 @@ BUDGET_RE = re.compile(
 BUDGET_CURRENCY_RE = re.compile(r"(?:inr|rs\.?|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k|lakh|lac|crore)?", re.I)
 BUDGET_MAX_RE = re.compile(r"(?:maximum|max|up to|only)\s*(?:budget\s*)?(?:inr|rs\.?|₹)?\s*(\d[\d,]*(?:\.\d{1,2})?)", re.I)
 
+MONTH_RE = (
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)"
+)
+
 DEADLINE_PATTERNS = [
     re.compile(r"within\s+(\d+)\s*(day|week|month)s?\s+(?:from|after|of)\s+approval", re.I),
     re.compile(r"within\s+(\d+)\s*(day|week|month)s?", re.I),
     re.compile(r"in\s+(\d+)\s*(day|week|month)s?", re.I),
     re.compile(r"(\d+)\s*(day|week|month)s?\s*(?:from|after|of)\s+approval", re.I),
-    re.compile(r"by\s+([0-9]{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[A-Za-z]{3,9}(?:\s+\d{4})?)", re.I),
+    re.compile(rf"(?:by|on|before|deadline(?:\s+is)?|launch(?:\s+is)?|due(?:\s+on)?)\s+({MONTH_RE}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?)", re.I),
+    re.compile(rf"by\s+([0-9]{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH_RE}(?:,?\s+\d{{4}})?)", re.I),
+    re.compile(rf"\b({MONTH_RE}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?)\b", re.I),
+    re.compile(rf"\b([0-9]{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH_RE}(?:,?\s+\d{{4}})?)\b", re.I),
     re.compile(r"by\s+(end of (?:the )?(?:month|week|quarter|year))", re.I),
     re.compile(r"(next (?:week|month|quarter))", re.I),
     re.compile(r"(end of (?:the )?(?:month|week|quarter))", re.I),
 ]
-PAGE_RE = re.compile(r"(\d+)\s*(?:pages?|screens?|templates?)", re.I)
+PAGE_RE = re.compile(r"(\d+)[\s-]*(?:pages?|screens?|templates?)", re.I)
 
 RESPONSIBILITY_RE = re.compile(
     r"\b(i|we|client|you|developer|we'll|i'll)\s*(?:will|'ll|can|would)?\s*"
@@ -167,6 +175,7 @@ class Finding:
     origin: str = "rule"
     priority: int = 3
     price_hint_paise: int = 0
+    canonical_key: str = ""
 
 
 @dataclass
@@ -214,6 +223,48 @@ def _money_to_paise(num: str, unit: str | None) -> int:
     return int(round(value * 100))
 
 
+_GENERIC_SITE_MODS = {
+    "a", "an", "the", "my", "our", "your", "their", "this", "that", "one",
+    "modern", "simple", "clean", "minimal", "minimalist", "professional",
+    "premium", "attractive", "nice", "good", "new", "full", "basic", "custom",
+    "public", "main", "primary", "existing", "current", "complete", "finished",
+    "responsive", "fast", "secure", "scalable", "small", "large", "local",
+    "second", "separate", "another", "additional", "extra", "other",
+}
+_SEPARATE_SITE_HINTS = re.compile(r"\b(second|separate|another|additional|two|2)\b", re.I)
+
+
+def _website_label(text: str, start: int, end: int) -> tuple[str, int, str]:
+    """Return (display_title, span_start, canonical_key) for a Website mention."""
+    before = text[max(0, start - 45):start]
+    # Stay inside the current clause.
+    cut = max(before.rfind("."), before.rfind("!"), before.rfind("?"),
+              before.rfind(","), before.rfind(";"), before.rfind("\n"))
+    clause_before = before[cut + 1:] if cut >= 0 else before
+    words = re.findall(r"[A-Za-z0-9-]+", clause_before)
+    domain_words: list[str] = []
+    for w in reversed(words):
+        lw = w.lower()
+        if lw in _GENERIC_SITE_MODS or re.match(r"^\d+[- ]?(?:page|pages|screen|screens)$", lw):
+            if domain_words:
+                break
+            continue
+        if lw in {"and", "or", "with", "for", "of", "to", "in", "on", "build", "create", "need", "want", "design", "make"}:
+            break
+        domain_words.insert(0, w)
+        if len(domain_words) >= 2:
+            break
+    if domain_words:
+        phrase = " ".join(domain_words)
+        title = f"{phrase.capitalize()} website"
+        slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+        # Expand quote start only if adjacent in source
+        m_adj = re.search(re.escape(phrase) + r"\s+$", before, re.I)
+        adj_start = start - len(m_adj.group(0)) if m_adj else start
+        return title, adj_start, f"feature:website:{slug}"
+    return "Website", start, "feature:website"
+
+
 def extract(text: str) -> Extraction:
     from app.services.input_guard import mask_directives
     text = mask_directives(text)
@@ -225,48 +276,96 @@ def extract(text: str) -> Extraction:
         for m in re.finditer(pattern, text, re.I):
             modifier = classify_modifier(text, m.start(), m.end())
             span = m.group(0)
-            if canonical in seen:
-                continue
+            span_start = m.start()
             # Skip "Website" when part of a longer, more specific concept.
             if canonical == "Mobile support" and re.search(r"\bmobile app\b", span, re.I):
                 canonical_name = "Mobile app"
             else:
                 canonical_name = canonical
-            if canonical_name in seen:
+
+            base_slug = re.sub(r"[^a-z0-9]+", "_", canonical_name.lower()).strip("_")
+            ckey = f"feature:{base_slug}"
+            seen_key = canonical_name
+
+            if canonical_name == "Website":
+                # If an overlapping E-commerce store / Landing page / Portfolio / SaaS platform
+                # already covers this span, don't emit a duplicate generic Website.
+                if any(
+                    f.field == "feature" and f.title != "Website"
+                    and min(f.end, m.end()) > max(f.start, m.start())
+                    for f in seen.values()
+                ):
+                    continue
+                # Also if "e-commerce website" / "portfolio website" / "landing page" already captured
+                # the same clause's primary site type, skip redundant generic Website unless separate.
+                before_win = text[max(0, m.start() - 30):m.start()].lower()
+                if any(k in before_win for k in ("e-commerce", "ecommerce", "portfolio", "saas", "landing")):
+                    continue
+                site_title, adj_start, site_ckey = _website_label(text, m.start(), m.end())
+                existing_sites = [f for f in seen.values() if f.canonical_key.startswith("feature:website")]
+                if existing_sites:
+                    # Separate only if disjoint and explicitly separate/second or has a distinct domain label.
+                    prev = existing_sites[0]
+                    clause_win = text[max(0, m.start() - 40):m.start()]
+                    is_separate = bool(_SEPARATE_SITE_HINTS.search(clause_win)) or (
+                        site_title != "Website" and prev.title != "Website" and site_title.lower() != prev.title.lower()
+                    )
+                    if not is_separate:
+                        # Upgrade generic "Website" to the more specific label if we just found one.
+                        if prev.title == "Website" and site_title != "Website":
+                            prev.title = site_title
+                            prev.quote = text[adj_start:m.end()]
+                            prev.start = adj_start
+                            prev.end = m.end()
+                        continue
+                    idx = len(existing_sites) + 1
+                    canonical_name = site_title if site_title != "Website" else f"Website ({idx})"
+                    ckey = site_ckey if site_ckey != "feature:website" else f"feature:website:{idx}"
+                    seen_key = f"Website#{idx}"
+                else:
+                    canonical_name = site_title
+                    span_start = adj_start
+                    span = text[span_start:m.end()]
+                    ckey = "feature:website"
+                    seen_key = "Website"
+            elif canonical_name in seen:
                 continue
 
             if modifier == "negated":
                 ex.excluded.add(canonical_name)
-                seen[canonical_name] = Finding(
+                seen[seen_key] = Finding(
                     field=fld,
                     title=canonical_name,
                     value="Explicitly excluded by the client",
                     category="excluded",
-                    quote=span, start=m.start(), end=m.end(),
+                    quote=span, start=span_start, end=m.end(),
                     explanation=f"The request says {canonical_name.lower()} is not needed, so it must not appear as a deliverable.",
                     confidence=0.9,
+                    canonical_key=ckey,
                 )
                 continue
             if modifier in {"conditional", "uncertain"}:
-                seen[canonical_name] = Finding(
+                seen[seen_key] = Finding(
                     field=fld,
                     title=canonical_name,
                     value="Possible future feature, not confirmed",
                     category="unclear",
-                    quote=span, start=m.start(), end=m.end(),
+                    quote=span, start=span_start, end=m.end(),
                     explanation=f"The client mentions {canonical_name.lower()} conditionally; confirm whether it is in this project.",
                     confidence=0.65,
+                    canonical_key=ckey,
                 )
                 continue
 
-            seen[canonical_name] = Finding(
+            seen[seen_key] = Finding(
                 field=fld,
                 title=canonical_name,
                 value="Requested",
                 category="confirmed",
-                quote=span, start=m.start(), end=m.end(),
+                quote=span, start=span_start, end=m.end(),
                 explanation="Stated directly in the request.",
                 confidence=0.85,
+                canonical_key=ckey,
             )
 
     # Specificity cleanup: Google login supersedes generic login.

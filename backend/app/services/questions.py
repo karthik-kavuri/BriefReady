@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import re
 
+from app.services import ai
+from app.services.evidence import classify_modifier, supports_claim, validate_quote
 from app.services.rules import MISSING_LIBRARY, Extraction, Finding
+
+PROTECTED_FIELDS = {
+    "budget", "deadline", "scope", "feature", "acceptance_criteria", "definition_of_done",
+}
 
 TEMPLATES: dict[str, str] = {
     "budget": "What is the maximum budget you can approve for this project?",
@@ -62,13 +68,16 @@ def generate(extraction: Extraction) -> list[dict]:
         elif not f.title.startswith("Vague term:"):
             if f.field == "feature":
                 text = f'Is “{f.title}” included in this scope, deferred until later, or excluded?'
+                priority = 4
             elif f.field == "content_ownership":
                 text = "Who will prepare the remaining content, and when will it be ready?"
+                priority = MISSING_LIBRARY.get(f.field, ("", 3, ""))[1]
             elif f.field == "payment_gateway":
                 text = "Is the named payment provider needed in this scope or only a future possibility?"
+                priority = MISSING_LIBRARY.get(f.field, ("", 3, ""))[1]
             else:
                 text = TEMPLATES.get(f.field, f"What should we confirm about {f.title.lower()}?")
-            priority = MISSING_LIBRARY.get(f.field, ("", 3, ""))[1]
+                priority = MISSING_LIBRARY.get(f.field, ("", 3, ""))[1]
         else:
             label = ""
             m = re.search(r"\u201c([^\u201d]+)\u201d", f.title)
@@ -129,3 +138,113 @@ def for_new_feature(name: str) -> dict:
         "requirement_title": f"Proposed addition: {name}",
         "requirement_quote": "",
     }
+
+
+def review_and_filter(
+    candidates: list[dict],
+    client_text: str,
+    context: str = "",
+    use_ai: bool = True,
+) -> tuple[list[dict], dict]:
+    """Batch-review candidate questions with AI and validate every decision in code.
+
+    Each candidate may carry an optional `id` (defaults to C1..Cn).
+    Never drops protected unresolved questions without valid source evidence.
+    On AI failure or invalid output, keeps the deterministic candidates as-is.
+    """
+    diag = {"review_status": "skipped", "kept": len(candidates), "dropped": 0, "rewritten": 0}
+    if not candidates or not use_ai or not ai.is_configured():
+        return candidates, diag
+
+    tagged: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for idx, cand in enumerate(candidates, start=1):
+        cid = str(cand.get("id") or f"C{idx}")
+        row = {
+            "id": cid,
+            "field": cand.get("field", "general"),
+            "text": cand.get("text", ""),
+            "default_priority": int(cand.get("priority", 3)),
+            "status": cand.get("status", "open"),
+        }
+        tagged.append(row)
+        by_id[cid] = cand
+
+    try:
+        raw_reviews = ai.review_questions(tagged, client_text, context=context)
+    except Exception:
+        diag["review_status"] = "fallback"
+        return candidates, diag
+
+    if not isinstance(raw_reviews, list):
+        diag["review_status"] = "fallback"
+        return candidates, diag
+
+    reviews_by_id: dict[str, dict] = {}
+    for rev in raw_reviews:
+        if not isinstance(rev, dict):
+            continue
+        cid = str(rev.get("id", "")).strip()
+        if cid in by_id and cid not in reviews_by_id:
+            reviews_by_id[cid] = rev
+
+    kept: list[dict] = []
+    dropped_ids: set[str] = set()
+    for idx, cand in enumerate(candidates, start=1):
+        cid = str(cand.get("id") or f"C{idx}")
+        rev = reviews_by_id.get(cid)
+        if not rev:
+            kept.append(cand)
+            continue
+
+        decision = str(rev.get("decision", "keep")).strip().lower()
+        if decision not in {"keep", "rewrite", "duplicate", "already_answered", "not_applicable"}:
+            decision = "keep"
+
+        try:
+            prio = int(rev.get("priority", cand.get("priority", 3)))
+        except (TypeError, ValueError):
+            prio = int(cand.get("priority", 3))
+        prio = max(1, min(5, prio))
+
+        field = str(cand.get("field", "general"))
+        ev_quote = str(rev.get("evidence_quote", "") or "").strip()
+
+        if decision == "duplicate":
+            dup_of = str(rev.get("duplicate_of", "") or "").strip()
+            if dup_of in by_id and dup_of != cid and dup_of not in dropped_ids:
+                dropped_ids.add(cid)
+                diag["dropped"] += 1
+                continue
+            decision = "keep"
+
+        if decision in {"already_answered", "not_applicable"}:
+            chk = validate_quote(client_text, ev_quote)
+            if not chk.ok:
+                decision = "keep"
+            elif decision == "not_applicable" and field in PROTECTED_FIELDS:
+                # Protected unresolved decisions can only be dismissed if explicitly negated.
+                if classify_modifier(client_text, chk.start, chk.end) != "negated":
+                    decision = "keep"
+            elif decision == "already_answered":
+                if not supports_claim(field, field, cand.get("text", ""), client_text[chk.start:chk.end]):
+                    decision = "keep"
+
+            if decision in {"already_answered", "not_applicable"}:
+                dropped_ids.add(cid)
+                diag["dropped"] += 1
+                continue
+
+        updated = dict(cand)
+        updated["priority"] = prio
+        if decision == "rewrite":
+            new_text = _clean(str(rev.get("rewritten_text", "") or ""))
+            if 8 <= len(new_text) <= 400:
+                updated["text"] = new_text
+                diag["rewritten"] += 1
+        kept.append(updated)
+
+    kept.sort(key=lambda q: (-int(q.get("priority", 3)), q.get("text", "")))
+    diag["review_status"] = "ok"
+    diag["kept"] = len(kept)
+    return kept, diag

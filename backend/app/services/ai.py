@@ -75,40 +75,73 @@ def is_configured() -> bool:
     return bool(key) and settings.ai_enabled
 
 
+ADAPTION_ENDPOINT = "https://api.prod.adaptionlabs.ai/api/v1/chat/completions"
+
+
+def _json_schema(value):
+    """Gemini uses uppercase type names; JSON Schema uses lowercase names."""
+    if isinstance(value, dict):
+        return {k: (v.lower() if k == "type" and isinstance(v, str) else _json_schema(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_schema(v) for v in value]
+    return value
+
+
 def model_name() -> str:
     return settings.adaption_model if settings.ai_provider == "adaption" else settings.gemini_model
 
 
-def _extract_gemini(text: str) -> list[dict]:
-    """Return raw (unvalidated) items from Gemini. Raises AIUnavailable."""
+def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schema: dict, max_tokens: int | None = None) -> dict:
+    """Call the configured provider with structured JSON output. Raises AIUnavailable."""
     if not is_configured():
-        raise AIUnavailable("no API key configured")
-    if len(text) > settings.max_ai_input_chars:
-        text = text[: settings.max_ai_input_chars]
+        raise AIUnavailable("AI is disabled or the selected provider key is not configured")
+    if settings.ai_provider == "adaption":
+        payload = {
+            "model": settings.adaption_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": schema_name, "schema": _json_schema(schema),
+            }},
+            "temperature": 0.15,
+            "max_tokens": max_tokens or settings.adaption_max_output_tokens,
+            "store": False,
+        }
+        if settings.adaption_model in {"deepseek-v4-flash", "glm-5.2", "glm-5.3-flash"}:
+            payload["reasoning_effort"] = "low"
+        try:
+            with httpx.Client(timeout=settings.adaption_timeout_seconds) as client:
+                response = client.post(ADAPTION_ENDPOINT, headers={
+                    "Authorization": "Bearer " + settings.adaption_api_key,
+                }, json=payload)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            raise AIUnavailable("Adaption unreachable (" + type(exc).__name__ + ")") from None
+        if response.status_code == 429:
+            raise AIUnavailable("Adaption rate or credit limit reached (429)")
+        if response.status_code >= 400:
+            raise AIUnavailable(f"Adaption request rejected ({response.status_code})")
+        try:
+            data = response.json()
+            choice = data["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise AIUnavailable("Adaption output reached the token limit")
+            return json.loads(choice["message"]["content"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise AIUnavailable("Adaption returned an unusable response") from None
 
     payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {
-                        "text": (
-                            "Analyse this client request and return the structured requirements.\n\n"
-                            "<request>\n" + text + "\n</request>"
-                        )
-                    }
-                ],
-            }
-        ],
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
         "generationConfig": {
             "temperature": 0.15,
             "responseMimeType": "application/json",
-            "responseSchema": RESPONSE_SCHEMA,
-            "maxOutputTokens": 4096,
+            "responseSchema": schema,
+            "maxOutputTokens": max_tokens or 4096,
         },
     }
-
     last_error = "unknown error"
     for attempt in range(2):
         try:
@@ -129,7 +162,6 @@ def _extract_gemini(text: str) -> list[dict]:
                     time.sleep(1)
                 continue
             if r.status_code >= 400:
-                # Never leak the key or the upstream body's detail into user output.
                 log.warning("gemini request rejected (%s)", r.status_code)
                 raise AIUnavailable(f"AI request rejected ({r.status_code})")
             data = r.json()
@@ -145,76 +177,88 @@ def _extract_gemini(text: str) -> list[dict]:
     try:
         parts = data["candidates"][0]["content"]["parts"]
         raw = "".join(p.get("text", "") for p in parts)
-        parsed = json.loads(raw)
+        return json.loads(raw)
     except (KeyError, IndexError, json.JSONDecodeError) as exc:
         raise AIUnavailable("AI returned an unusable response") from exc
 
+
+QUESTION_REVIEW_SYSTEM = """You review candidate clarification questions for a software project brief.
+For each candidate question ID, return:
+- decision: "keep" | "rewrite" | "duplicate" | "already_answered" | "not_applicable"
+- priority: integer 1..5 (5 = blocks scope, price, or delivery; 4 = high impact on core features/pages; 3 = medium design/hosting/platform detail; 2 = low/nice-to-know; 1 = cosmetic)
+- reason: short explanation (1 sentence)
+- rewritten_text: clear, client-ready question if decision is "rewrite"
+- duplicate_of: matching candidate ID if decision is "duplicate"
+- evidence_quote: exact character-for-character substring from the client text proving it is already_answered or not_applicable (required for those two decisions).
+
+Never mark unresolved budget, deadline, scope, or acceptance questions as not_applicable unless the client text explicitly excluded them."""
+
+QUESTION_REVIEW_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "reviews": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "decision": {"type": "STRING", "enum": ["keep", "rewrite", "duplicate", "already_answered", "not_applicable"]},
+                    "priority": {"type": "INTEGER"},
+                    "reason": {"type": "STRING"},
+                    "rewritten_text": {"type": "STRING"},
+                    "duplicate_of": {"type": "STRING"},
+                    "evidence_quote": {"type": "STRING"},
+                },
+                "required": ["id", "decision", "priority", "reason"],
+            },
+        }
+    },
+    "required": ["reviews"],
+}
+
+
+def _extract_gemini(text: str, context: str = "") -> list[dict]:
+    if len(text) > settings.max_ai_input_chars:
+        text = text[: settings.max_ai_input_chars]
+    user_prompt = "Analyse this client request and return the structured requirements.\n\n"
+    if context.strip():
+        user_prompt += "<context>\n" + context.strip()[:3000] + "\n</context>\n\n"
+    user_prompt += "<request>\n" + text + "\n</request>"
+    parsed = _call_provider(SYSTEM_INSTRUCTION, user_prompt, "requirements", RESPONSE_SCHEMA)
     items = parsed.get("requirements", [])
     if not isinstance(items, list):
         raise AIUnavailable("AI returned an unexpected shape")
     return [i for i in items if isinstance(i, dict)]
 
 
-ADAPTION_ENDPOINT = "https://api.prod.adaptionlabs.ai/api/v1/chat/completions"
+def _extract_adaption(text: str, context: str = "") -> list[dict]:
+    return _extract_gemini(text, context=context)
 
 
-def _json_schema(value):
-    """Gemini uses uppercase type names; JSON Schema uses lowercase names."""
-    if isinstance(value, dict):
-        return {k: (v.lower() if k == "type" and isinstance(v, str) else _json_schema(v))
-                for k, v in value.items()}
-    if isinstance(value, list):
-        return [_json_schema(v) for v in value]
-    return value
-
-
-def _extract_adaption(text: str) -> list[dict]:
-    payload = {
-        "model": settings.adaption_model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_INSTRUCTION},
-            {"role": "user", "content": "Analyse this client request and return JSON requirements.\n<request>\n"
-             + text[:settings.max_ai_input_chars] + "\n</request>"},
-        ],
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": "requirements", "schema": _json_schema(RESPONSE_SCHEMA),
-        }},
-        "temperature": 0.15,
-        "max_tokens": settings.adaption_max_output_tokens,
-        "store": False,
-    }
-    if settings.adaption_model in {"deepseek-v4-flash", "glm-5.2", "glm-5.3-flash"}:
-        # Extraction needs a short structured answer, not a long reasoning trace.
-        payload["reasoning_effort"] = "low"
-    # Do not automatically retry billable requests after a timeout or 5xx.
-    try:
-        with httpx.Client(timeout=settings.adaption_timeout_seconds) as client:
-            response = client.post(ADAPTION_ENDPOINT, headers={
-                "Authorization": "Bearer " + settings.adaption_api_key,
-            }, json=payload)
-    except (httpx.TimeoutException, httpx.TransportError) as exc:
-        raise AIUnavailable("Adaption unreachable (" + type(exc).__name__ + ")") from None
-    if response.status_code == 429:
-        raise AIUnavailable("Adaption rate or credit limit reached (429)")
-    if response.status_code >= 400:
-        raise AIUnavailable(f"Adaption request rejected ({response.status_code})")
-    try:
-        data = response.json()
-        choice = data["choices"][0]
-        if choice.get("finish_reason") == "length":
-            raise AIUnavailable("Adaption output reached the token limit")
-        parsed = json.loads(choice["message"]["content"])
-        items = parsed["requirements"]
-        if not isinstance(items, list):
-            raise ValueError("requirements must be an array")
-    except (KeyError, IndexError, TypeError, ValueError):
-        raise AIUnavailable("Adaption returned an unusable response") from None
-    return [item for item in items if isinstance(item, dict)]
-
-
-def extract_requirements(text: str) -> list[dict]:
+def extract_requirements(text: str, context: str = "") -> list[dict]:
+    """Return raw (unvalidated) items from the configured AI provider. Raises AIUnavailable."""
     if not is_configured():
         raise AIUnavailable("AI is disabled or the selected provider key is not configured")
     if settings.ai_provider == "adaption":
-        return _extract_adaption(text)
-    return _extract_gemini(text)
+        return _extract_adaption(text, context=context) if context else _extract_adaption(text)
+    return _extract_gemini(text, context=context) if context else _extract_gemini(text)
+
+
+def review_questions(candidates: list[dict], client_text: str, context: str = "") -> list[dict]:
+    """Batch-review candidate clarification questions in one AI call. Raises AIUnavailable."""
+    if not candidates:
+        return []
+    user_prompt = (
+        "Review these candidate clarification questions against the client text and project context.\n\n"
+        "<client_text>\n" + client_text[: settings.max_ai_input_chars] + "\n</client_text>\n\n"
+    )
+    if context.strip():
+        user_prompt += "<context>\n" + context.strip()[:3000] + "\n</context>\n\n"
+    user_prompt += "<candidates>\n" + json.dumps(candidates, ensure_ascii=False) + "\n</candidates>"
+    parsed = _call_provider(
+        QUESTION_REVIEW_SYSTEM, user_prompt, "question_reviews", QUESTION_REVIEW_SCHEMA, max_tokens=2048
+    )
+    reviews = parsed.get("reviews", [])
+    if not isinstance(reviews, list):
+        raise AIUnavailable("AI returned an unexpected shape for question review")
+    return [r for r in reviews if isinstance(r, dict)]
