@@ -12,6 +12,13 @@ const decisionLabels: Record<string, string> = {
   definition_of_done: "What to hand over",
   design_direction: "Visual style",
 };
+const factLabels: Record<string, string> = {
+  "content ownership": decisionLabels.content_ownership,
+  "acceptance criteria": decisionLabels.acceptance_criteria,
+  "definition of done": decisionLabels.definition_of_done,
+  hosting: decisionLabels.hosting,
+  deadline: decisionLabels.deadline,
+};
 
 const unique = (items: string[]) => [...new Set(items.map((item) => item.trim()).filter(Boolean))];
 const known = (value?: string) => Boolean(value?.trim() && value.trim().toLowerCase() !== unknown.toLowerCase());
@@ -60,13 +67,18 @@ export function briefText(sections: BriefSections, projectName: string, project?
   const confirmed = unique([
     ...(sections.features ?? []).filter((item) => item !== objective).map((item) => item.title),
     ...facts.map(([label, value]) => `${label}: ${value}`),
-    ...details.filter((item) => !facts.some(([label, value]) => item.title === label && item.value === value))
-      .map((item) => item.value && item.title !== item.value ? `${item.title}: ${item.value}` : item.title),
+    ...details.map((item) => {
+      const label = factLabels[item.title.toLowerCase()] ?? item.title;
+      return item.value && label !== item.value ? `${label}: ${item.value}` : label;
+    }),
   ]);
   list("Confirmed requirements", confirmed);
   list("Unclear requirements", unique((open ?? []).filter((item) => item.category === "unclear").map((item) => {
     const wording = item.title.replace(/^Vague term:\s*/i, "");
-    return item.explanation ? `${wording} — ${item.explanation}` : wording;
+    const explanation = item.field === "deadline" ? "The exact delivery date needs confirmation."
+      : item.field === "design_direction" ? "The preferred visual style needs confirmation."
+      : item.explanation;
+    return explanation ? `${wording} — ${explanation}` : wording;
   })));
 
   const resolved: Record<string, string | undefined> = {
