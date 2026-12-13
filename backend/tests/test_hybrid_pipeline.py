@@ -30,7 +30,7 @@ def test_bakery_prompt_ai_analysis(client, monkeypatch):
         ],
     )
     monkeypatch.setattr(ai, "review_unclear_requirements", lambda *args: [])
-    monkeypatch.setattr(ai, "review_questions", lambda cands, text, context="": [
+    monkeypatch.setattr(ai, "review_questions", lambda cands, text, context="", **kwargs: [
         {"id": c["id"], "decision": "keep", "priority": c["default_priority"], "reason": "Valid open gap."}
         for c in cands
     ])
@@ -254,7 +254,7 @@ def test_clarification_ai_added_reply_match_and_unchanged_rerun(client, monkeypa
     monkeypatch.setattr(
         ai,
         "review_questions",
-        lambda cands, text, context="": {
+        lambda cands, text, context="", **kwargs: {
             "reviews": [
                 {"id": c["id"], "decision": "keep", "priority": c["default_priority"], "reason": "Open gap."}
                 for c in cands
@@ -293,7 +293,7 @@ def test_clarification_ai_added_reply_match_and_unchanged_rerun(client, monkeypa
     monkeypatch.setattr(
         ai,
         "review_questions",
-        lambda cands, text, context="": {
+        lambda cands, text, context="", **kwargs: {
             "reviews": [
                 {
                     "id": c["id"],

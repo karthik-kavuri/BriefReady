@@ -565,6 +565,12 @@ def extract(text: str) -> Extraction:
     plain_dates = []
     cond_dates = []
     for d_start, d_end, d_quote, d_core in dates:
+        lead = text[max(0, d_start - 35):d_start].lower()
+        if re.match(r"^on\s+", d_quote, re.I) and re.search(
+            r"\b(?:conference|event|ceremony|wedding|seminar|workshop|expo|summit|show|festival|meetup|gala|concert|fair)\s*$",
+            lead,
+        ):
+            continue
         mod = classify_modifier(text, d_start, d_end)
         if mod == "plain":
             plain_dates.append((d_start, d_end, d_quote, d_core))

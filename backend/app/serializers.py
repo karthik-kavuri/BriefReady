@@ -9,10 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    BriefVersion, ClientResponse, Conflict, Deliverable, PricingFeature, Project,
-    Question, Requirement, ScopeChange,
+    AgentRun, AgentStep, AnalysisJob, BriefVersion, ClientResponse, Conflict, Deliverable,
+    PricingFeature, Project, Question, Requirement, ScopeChange,
 )
-from app.services import workspace
+from app.services import jobs, workspace
 from app.services.rules import _fmt_inr
 
 
@@ -155,6 +155,70 @@ def project_summary(db: Session, p: Project) -> dict:
     }
 
 
+def analysis_job(j: AnalysisJob) -> dict:
+    stage, progress_message = jobs.live_progress(j)
+    return {
+        "id": j.id,
+        "project_id": j.project_id,
+        "kind": j.kind,
+        "status": j.status,
+        "stage": stage,
+        "progress_message": progress_message,
+        "result": json.loads(j.result_json or "{}"),
+        "error": j.error,
+        "started_at": iso(j.started_at),
+        "finished_at": iso(j.finished_at),
+        "created_at": iso(j.created_at),
+        "updated_at": iso(j.updated_at),
+    }
+
+
+def agent_step(s: AgentStep) -> dict:
+    output = json.loads(s.output_json or "{}")
+    return {
+        "id": s.id,
+        "seq": s.seq,
+        "agent_name": s.agent_name,
+        "role": s.role,
+        "feature_key": output.get("feature_key", ""),
+        "execution_mode": output.get("execution_mode", ""),
+        "instruction_summary": output.get("instruction_summary", ""),
+        "status": s.status,
+        "model_used": s.model_used,
+        "fallback_used": s.fallback_used,
+        "fallback_reason": s.fallback_reason,
+        "duration_ms": s.duration_ms,
+        "summary": s.summary,
+        "findings": output.get("findings", []),
+        "evidence": output.get("evidence", []),
+        "validation_passed": output.get("validation_passed", True),
+        "validation_notes": output.get("validation_notes", []),
+        "conflicts": output.get("conflicts", []),
+        "approvals_required": output.get("approvals_required", []),
+        "tool_calls": output.get("tool_calls", []),
+        "data": output.get("data", {}),
+        "created_at": iso(s.created_at),
+    }
+
+
+def agent_run(r: AgentRun) -> dict:
+    return {
+        "id": r.id,
+        "project_id": r.project_id,
+        "intent": r.intent,
+        "status": r.status,
+        "selected_agents": json.loads(r.selected_agents_json or "[]"),
+        "total_duration_ms": r.total_duration_ms,
+        "llm_calls": r.llm_calls,
+        "fallback_count": r.fallback_count,
+        "summary": r.summary,
+        "error": r.error,
+        "steps": [agent_step(s) for s in r.steps],
+        "created_at": iso(r.created_at),
+        "updated_at": iso(r.updated_at),
+    }
+
+
 def workspace_payload(db: Session, p: Project) -> dict:
     reqs = db.scalars(select(Requirement).where(Requirement.project_id == p.id)
                       .order_by(Requirement.created_at)).all()
@@ -177,6 +241,11 @@ def workspace_payload(db: Session, p: Project) -> dict:
 
     snapshot = p.snapshots[-1] if p.snapshots else None
     draft = next((v for v in versions if v.status == "draft"), None)
+    active = jobs.get_active_job(db, p.id)
+    latest_job_row = active or jobs.get_latest_job(db, p.id)
+    latest_run = db.scalars(
+        select(AgentRun).where(AgentRun.project_id == p.id).order_by(AgentRun.created_at.desc()).limit(1)
+    ).first()
 
     return {
         **project_summary(db, p),
@@ -189,6 +258,9 @@ def workspace_payload(db: Session, p: Project) -> dict:
         "analysis_state": p.analysis_state,
         "analysis_error": p.analysis_error,
         "analysis_model": p.last_model,
+        "active_job": analysis_job(active) if active else None,
+        "latest_job": analysis_job(latest_job_row) if latest_job_row else None,
+        "latest_agent_run": agent_run(latest_run) if latest_run else None,
         "sources": ([{"id": s.id, "text": s.text, "kind": "request", "seq": s.seq} for s in p.snapshots]
                     + [{"id": r.id, "text": r.text, "kind": "response", "seq": r.seq} for r in responses]),
         "requirements": [requirement(r) for r in reqs],

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
+from typing import Callable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -92,7 +93,8 @@ def _sentence_with(text: str, pattern: re.Pattern) -> tuple[str, int] | None:
 # ---------------------------------------------------------------------------
 
 def analyze_request(db: Session, project: Project, text: str, origin: str = "paste",
-                    use_ai: bool = True) -> dict:
+                    use_ai: bool = True,
+                    progress_cb: Callable[[str, str], None] | None = None) -> dict:
     """Store an immutable snapshot and rebuild the requirement set."""
     text = text.strip()
     if not text:
@@ -124,8 +126,18 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         Requirement.status == "active", Requirement.origin == extraction_service.REVIEWED_UNCLEAR,
     )).all() if unchanged_reanalyze else []
     # Do not hold SQLite's writer lock during the external model request.
+    from app.agents.base import AgentIntent
+    from app.agents.orchestrator import orchestrator
+
+    intent = AgentIntent.REANALYZE_REQUEST if origin == "reanalyze" else AgentIntent.ANALYZE_REQUEST
     try:
-        ex, diag = extraction_service.analyze(text, use_ai=use_ai)
+        _run_row, orch_state = orchestrator.run(
+            db, project, project.session_id, intent, text,
+            origin=origin, use_ai=use_ai, progress_cb=progress_cb,
+        )
+        ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
+        diag["agent_run_id"] = _run_row.id
+        diag["selected_agents"] = orch_state.selected_agents
     except Exception:
         project.analysis_state = "failed"
         project.analysis_error = "Analysis failed before producing a result."
@@ -190,28 +202,43 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
 
     reconcile_request_scope(db, project)
 
-    # Deliverables come only from confirmed features.
+    # Deliverables come from the DeliverablesChecklistAgent's validated plan
+    # (confirmed features only). Fall back to the same filter if unavailable.
     existing_deliverables = {_norm(d.text) for d in db.scalars(
         select(Deliverable).where(Deliverable.project_id == project.id)).all()}
-    for f in ex.findings:
-        if f.category == "confirmed" and f.field == "feature":
-            if _norm(f.title) in existing_deliverables:
-                continue
-            db.add(Deliverable(project_id=project.id, text=f.title[:300], origin="confirmed"))
-            existing_deliverables.add(_norm(f.title))
+    planned_titles = (orch_state.deliverables_plan or {}).get("titles")
+    if planned_titles is None:
+        planned_titles = [
+            f.title for f in ex.findings
+            if f.category == "confirmed" and f.field == "feature" and f.quote
+        ]
+    for title in planned_titles:
+        if _norm(title) in existing_deliverables:
+            continue
+        db.add(Deliverable(project_id=project.id, text=title[:300], origin="confirmed"))
+        existing_deliverables.add(_norm(title))
 
-    # Questions (generated from merged findings, then batched through AI review & code validation)
+    # Questions come from the ClarificationAgent's validated feature output.
+    # Workspace only de-duplicates against answers already persisted.
     if not keep_existing_questions:
         existing_texts = {_norm(q.text) for q in answered}
-        candidates = [
-            spec for spec in question_service.generate(ex, text)
-            if _norm(spec["text"]) not in existing_texts and _norm(spec["field"]) not in answered_fields
+        confirmed_fields = {
+            _norm(f.field) for f in ex.findings if f.category == "confirmed" and f.field != "feature"
+        }
+        plan = orch_state.clarification_plan or {}
+        reviewed = plan.get("questions")
+        if reviewed is None:
+            reviewed = question_service.generate(ex, text)
+            qdiag = {"review_status": "deterministic_fallback", "kept": len(reviewed), "dropped": 0,
+                     "rewritten": 0, "added": 0, "details": []}
+        else:
+            qdiag = plan.get("question_diag", {})
+        reviewed = [
+            spec for spec in reviewed
+            if _norm(spec["text"]) not in existing_texts
+            and _norm(spec["field"]) not in answered_fields
+            and _norm(spec["field"]) not in confirmed_fields
         ]
-        replies_ctx = _build_reply_context(db, project)
-        reviewed, qdiag = question_service.review_and_filter(
-            candidates, text, context=replies_ctx,
-            use_ai=use_ai and diag.get("ai_status") != "failed",
-        )
         diag["question_review"] = qdiag
         code_no = db.scalar(select(func.count(Question.id)).where(Question.project_id == project.id)) or 0
         for spec in reviewed:
@@ -263,13 +290,16 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             and any(f.field == "budget" and f.category == "unclear" for f in ex.findings)):
         project.client_budget_paise = None
 
+    if progress_cb:
+        progress_cb("finalizing", "Building pricing and project brief…")
     project.status = "analyzed"
     project.analysis_state = "done"
     project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
     project.last_model = (diag.get("model") or "") if diag.get("ai_status") == "ok" else "rules-engine"
     db.commit()
 
-    ensure_pricing(db, project)
+    ensure_pricing(db, project, (orch_state.budget_plan or {}).get("pricing"))
+    _strip_bilingual_if_english_only(db, project, text)
     refresh_brief(db, project)
     return diag
 
@@ -448,6 +478,36 @@ def _apply_answer(db: Session, project: Project, field: str, value: str, quote: 
     ))
 
 
+def _strip_bilingual_if_english_only(db: Session, project: Project, text: str) -> None:
+    """When English-only launch is confirmed (e.g. Tamil deferred), remove 'bilingual' from active scope & pricing."""
+    if not re.search(r"\benglish\s+only\b", text, re.I):
+        return
+    clean = lambda s: re.sub(r"\s+", " ", re.sub(r"\bbilingual\b", "", s, flags=re.I)).strip(" -:")
+    changed = False
+    for req in db.scalars(select(Requirement).where(
+        Requirement.project_id == project.id, Requirement.status == "active", Requirement.category == "confirmed"
+    )).all():
+        if re.search(r"\bbilingual\b", req.title, re.I):
+            new_title = clean(req.title)
+            if new_title:
+                req.title = new_title[:1].upper() + new_title[1:]
+                changed = True
+    for deliv in db.scalars(select(Deliverable).where(Deliverable.project_id == project.id)).all():
+        if re.search(r"\bbilingual\b", deliv.text, re.I):
+            new_text = clean(deliv.text)
+            if new_text:
+                deliv.text = new_text[:1].upper() + new_text[1:]
+                changed = True
+    for pf in db.scalars(select(PricingFeature).where(PricingFeature.project_id == project.id)).all():
+        if re.search(r"\bbilingual\b", pf.name, re.I):
+            new_name = clean(pf.name)
+            if new_name:
+                pf.name = new_name[:1].upper() + new_name[1:]
+                changed = True
+    if changed:
+        db.commit()
+
+
 def _build_reply_context(db: Session, project: Project) -> str:
     snap = db.scalars(
         select(RequestSnapshot).where(RequestSnapshot.project_id == project.id).order_by(RequestSnapshot.seq.desc())
@@ -460,19 +520,21 @@ def _build_reply_context(db: Session, project: Project) -> str:
     ).all()
     lines = []
     if snap:
-        lines.append("Original request: " + snap.text[:1000])
-    confirmed_feats = [r.title for r in active if r.field == "feature" and r.category == "confirmed"]
-    if confirmed_feats:
-        lines.append("Current confirmed features: " + ", ".join(confirmed_feats))
-    facts = [f"{r.field}={r.value}" for r in active if r.field != "feature" and r.category == "confirmed" and r.value]
-    if facts:
-        lines.append("Current confirmed facts: " + "; ".join(facts))
+        lines.append("<original_brief>\n" + snap.text[:1500] + "\n</original_brief>")
+    if active:
+        scope_lines = [
+            f"- [{r.id}] ({r.category}) {r.field}: {r.title}" + (f" = {r.value}" if r.value else "")
+            for r in active[:25]
+        ]
+        lines.append("<current_scope>\n" + "\n".join(scope_lines) + "\n</current_scope>")
     if open_qs:
-        lines.append("Open questions:\n" + "\n".join(f"- {q.code} ({q.field}): {q.text}" for q in open_qs[:12]))
+        q_lines = [f"- question_id={q.id} ({q.code}, field={q.field}): {q.text}" for q in open_qs[:15]]
+        lines.append("<open_questions>\n" + "\n".join(q_lines) + "\n</open_questions>")
     return "\n".join(lines)
 
 
-def process_response(db: Session, project: Project, text: str, use_ai: bool = True) -> dict:
+def process_response(db: Session, project: Project, text: str, use_ai: bool = True,
+                     progress_cb: Callable[[str, str], None] | None = None) -> dict:
     text = text.strip()
     if not text:
         raise ValueError("The client response cannot be empty.")
@@ -482,9 +544,25 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         seq=_next_seq(db, ClientResponse, project.id),
         text=text,
     )
+    open_questions = db.scalars(
+        select(Question).where(Question.project_id == project.id, Question.status == "open")
+    ).all()
+    open_q_dicts = [
+        {"id": q.id, "field": q.field, "text": q.text, "priority": q.priority}
+        for q in open_questions if not q.dismissed
+    ]
+    from app.agents.base import AgentIntent
+    from app.agents.orchestrator import orchestrator
+
     context = _build_reply_context(db, project)
     text = mask_directives(text)
-    ex, diag = extraction_service.analyze(text, use_ai=use_ai, context=context)
+    _run_row, orch_state = orchestrator.run(
+        db, project, project.session_id, AgentIntent.PROCESS_REPLY, text,
+        use_ai=use_ai, progress_cb=progress_cb,
+    )
+    ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
+    diag["agent_run_id"] = _run_row.id
+    diag["selected_agents"] = orch_state.selected_agents
     ai_authoritative = diag.get("ai_status") == "ok"
     db.add(response)
     db.flush()
@@ -505,9 +583,6 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
                             and _norm(ex.payment_provider) != _norm(current_provider.value)))
 
     # ---- 1. match answers to open questions ----------------------------
-    open_questions = db.scalars(
-        select(Question).where(Question.project_id == project.id, Question.status == "open")
-    ).all()
     exclusion_answers = set()
 
     def record_answer(q, value, quote):
@@ -518,6 +593,15 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         q.answered_at = _now()
         answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
 
+    reply_matches = {
+        qid: ("answered", value, quote)
+        for qid, (value, quote) in (orch_state.clarification_plan or {}).get("reply_matches", {}).items()
+    }
+    stage_q_matches = {
+        **diag.get("question_updates", {}),
+        **diag.get("flagged_question_matches", {}),
+        **reply_matches,
+    }
     for q in open_questions:
         if q.field != "payment_gateway" or not provider_pending:
             match = _answer_for(q, ex, text, use_rule_matching=not ai_authoritative)
@@ -529,67 +613,41 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         if excluded:
             record_answer(q, excluded.quote, excluded.quote)
             exclusion_answers.add(q.id)
-
-    # Scope and money are answered only from validated findings. The question model
-    # can help with other fields, but its quote still has to support the answer.
-    still_open = [q for q in open_questions if q.status == "open" and not q.dismissed
-                  and q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}]
-    if still_open and ai_authoritative:
-        ai_matches = question_service.match_reply_answers(
-            [{"id": q.id, "field": q.field, "text": q.text, "priority": q.priority} for q in still_open],
-            text, context=context,
-        )
-        for q in still_open:
-            if q.id in ai_matches:
-                value, quote = ai_matches[q.id]
-                evidence = validate_quote(text, quote)
-                if not evidence.ok:
+            continue
+        if q.id in stage_q_matches and q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}:
+            status_tag, ans_val, ev_quote = stage_q_matches[q.id]
+            evidence = validate_quote(text, ev_quote)
+            if evidence.ok:
+                if status_tag == "declined":
+                    record_answer(q, ans_val or ev_quote, ev_quote)
+                    exclusion_answers.add(q.id)
+                elif q.field in {"feature", "other", "scope_detail"} or scope_intent(text, evidence.start, evidence.end).category == "confirmed":
+                    record_answer(q, ans_val, ev_quote)
                     continue
-                if q.field in ANSWER_FIELDS and not any(
-                    f.field == q.field and f.category == "confirmed"
-                    and f.start <= evidence.start < f.end for f in ex.findings
-                ):
-                    continue
-                if any(f.intent and f.category != "confirmed" and
-                       f.intent.start <= evidence.start < f.intent.end for f in ex.findings):
-                    continue
-                if q.field != "feature" and scope_intent(text, evidence.start, evidence.end).category != "confirmed":
-                    continue
-                record_answer(q, value, quote)
+        if q.status == "open" and re.search(r"\benglish\s+only\b", text, re.I) and re.search(r"\b(?:translat\w*|language|bilingual|tamil)\b", q.text, re.I):
+            record_answer(q, text[:220], text[:220])
 
     # A first stated budget becomes the project budget.
     if ex.budget_paise and not project.client_budget_paise:
         project.client_budget_paise = ex.budget_paise
         project.budget_source = "client"
 
-    # ---- 2. detect conflicts with already confirmed facts --------------
+    # ---- 2. apply the ConflictResolutionAgent's validated plan ----------
+    # The agent compares the validated reply extraction with the project record.
+    # Workspace only persists the pending decision; it never resolves it.
     conflicted_fields: set[str] = set()
-    proposed_budget, proposed_quote = ex.budget_paise, ex.budget_quote
-    if not proposed_budget and project.client_budget_paise:
-        proposed_budget, proposed_quote = extraction_service.stated_budget_change(ex)
-    if proposed_budget and project.client_budget_paise and project.client_budget_paise != proposed_budget:
-        conflicted_fields.add("budget")
+    for detected in (orch_state.conflict_plan or {}).get("detected", []):
+        field = detected.get("field")
+        if not field:
+            continue
+        conflicted_fields.add(field)
         conflicts.append(_open_conflict(
-            db, project, response, "budget",
-            _fmt_inr(project.client_budget_paise), _fmt_inr(proposed_budget),
-            _budget_quote(db, project), proposed_quote,
+            db, project, response, field,
+            detected.get("previous_value", ""), detected.get("new_value", ""),
+            detected.get("previous_quote", ""), detected.get("new_quote", ""),
         ))
     if provider_pending:
         conflicted_fields.add("payment_gateway")
-    for field, new_value, new_quote in (("deadline", ex.deadline_text, ex.deadline_quote),):
-        if not new_value:
-            continue
-        existing = db.scalars(select(Requirement).where(
-            Requirement.project_id == project.id,
-            Requirement.field == field,
-            Requirement.category == "confirmed", Requirement.status == "active",
-        )).first()
-        if existing and _norm(existing.value) != _norm(new_value):
-            conflicted_fields.add(field)
-            conflicts.append(_open_conflict(
-                db, project, response, field, existing.value, new_value,
-                existing.quote, new_quote,
-            ))
 
     # Answers become working requirements, except where a contradiction is
     # still open: those keep the previous fact until the user resolves it.
@@ -800,7 +858,10 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     active_confirmed_fields = {r.field for r in db.scalars(select(Requirement).where(
         Requirement.project_id == project.id, Requirement.status == "active", Requirement.category == "confirmed")).all()}
     reply_candidates: list[dict] = []
-    for spec in question_service.generate(ex, text):
+    generated = (orch_state.clarification_plan or {}).get("reply_questions")
+    if generated is None:
+        generated = question_service.generate(ex, text)
+    for spec in generated:
         if spec["field"] in answered_fields_now:
             continue
         if spec["field"] in active_confirmed_fields and spec["field"] not in uncertain_fields:
@@ -812,10 +873,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         if spec["field"] in known_fields and spec["field"] not in uncertain_fields:
             continue
         reply_candidates.append(spec)
-    reviewed_reply_qs, _rqdiag = question_service.review_and_filter(
-        reply_candidates, text, context=context, use_ai=use_ai
-    )
-    for spec in reviewed_reply_qs:
+    for spec in reply_candidates:
         if _norm(spec["text"]) in known:
             continue
         code_no += 1
@@ -836,15 +894,24 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             for f in ex.findings if f.intent and f.field in {"feature", "payment_gateway"}
         ],
     }, ensure_ascii=False)
+    if progress_cb:
+        progress_cb("finalizing", "Updating project brief and scope…")
     project.status = "clarifying"
+    project.analysis_state = "done"
     db.commit()
 
+    _strip_bilingual_if_english_only(db, project, text)
     refresh_brief(db, project)
     return {
         "response_id": response.id,
         "seq": response.seq,
         "engine": diag.get("engine"),
+        "model": diag.get("model"),
         "ai_status": diag.get("ai_status"),
+        "second_review_ran": diag.get("second_review_ran", False),
+        "flagged_count": diag.get("flagged_count", 0),
+        "stage_models": diag.get("stage_models", {}),
+        "fallback_events": diag.get("fallback_events", []),
         "answered": answered,
         "conflicts": conflicts,
         "scope_changes": changes,
@@ -1159,8 +1226,17 @@ def _same_pricing_target(a: str, b: str) -> bool:
     return True
 
 
-def ensure_pricing(db: Session, project: Project) -> list[PricingFeature]:
-    """Create initial estimate rows for confirmed features (never overwrite)."""
+def ensure_pricing(
+    db: Session,
+    project: Project,
+    pricing_plan: dict[str, dict] | None = None,
+) -> list[PricingFeature]:
+    """Create initial estimate rows for confirmed features (never overwrite).
+
+    ``pricing_plan`` is the BudgetIntelligenceAgent's validated deterministic
+    output. When a feature is missing from the plan the same rate helper runs
+    as a safe fallback, so persisted values are always integer paise.
+    """
     existing = db.scalars(select(PricingFeature).where(PricingFeature.project_id == project.id)).all()
     existing_names = [p.name for p in existing]
     confirmed = db.scalars(select(Requirement).where(
@@ -1169,17 +1245,26 @@ def ensure_pricing(db: Session, project: Project) -> list[PricingFeature]:
         Requirement.category == "confirmed",
         Requirement.status == "active",
     )).all()
+    plan = pricing_plan or {}
     for req in confirmed:
         if any(_same_pricing_target(req.title, en) for en in existing_names):
             continue
-        ckey = extraction_service.canonical_key_for("feature", req.title)
-        price, reason = pricing_service.hint_for(req.title, canonical_key=ckey)
+        planned = plan.get(req.title)
+        if planned:
+            price = int(planned["price_paise"])
+            reason = planned.get("reason", "deterministic rate hint")
+            essential = bool(planned.get("essential", True))
+            priority = int(planned.get("priority", 3))
+        else:
+            ckey = extraction_service.canonical_key_for("feature", req.title)
+            price, reason = pricing_service.hint_for(req.title, canonical_key=ckey)
+            essential = not pricing_service.is_optional(req.title, canonical_key=ckey)
+            priority = pricing_service.default_priority(req.title, canonical_key=ckey)
         db.add(PricingFeature(
             project_id=project.id, name=req.title[:200],
             description=f"Estimated work for {req.title.lower()}.",
             reason=reason, price_paise=price,
-            essential=not pricing_service.is_optional(req.title, canonical_key=ckey),
-            priority=pricing_service.default_priority(req.title, canonical_key=ckey),
+            essential=essential, priority=priority,
             included=True, origin="estimate", requirement_id=req.id,
         ))
         existing_names.append(req.title)

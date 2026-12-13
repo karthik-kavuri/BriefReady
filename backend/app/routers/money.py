@@ -8,10 +8,12 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.agents.base import AgentIntent
+from app.agents.orchestrator import orchestrator
 from app.db import get_db
 from app.models import PricingFeature, Project
 from app.schemas import BudgetIn, PricingCreate, PricingUpdate, OptimizeApply
-from app.serializers import pricing as ser_pricing, workspace_payload
+from app.serializers import agent_run as ser_agent_run, pricing as ser_pricing, workspace_payload
 from app.services import workspace
 from app.services.knapsack import Item, optimize
 from app.session import AnonSession, get_project, get_session
@@ -113,31 +115,18 @@ def run_optimizer(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
-    rows = project.pricing
-    essential_total = sum(r.price_paise for r in rows if r.essential)
-    optional = [
-        Item(name=r.name, cost=r.price_paise, value=max(1, min(5, r.priority)))
-        for r in rows
-        if not r.essential
-    ]
-    current_total = sum(r.price_paise for r in rows if r.included)
-
     try:
-        result = optimize(
-            essential_total=essential_total,
-            budget=project.client_budget_paise,
-            optional=optional,
-            current_total=current_total,
+        run_row, orch_state = orchestrator.run(
+            db, project, project.session_id, AgentIntent.OPTIMIZE_BUDGET,
         )
+        db.commit()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return {
         "revision": pricing_revision(project),
-        **result.as_dict(),
-        "current_total_paise": current_total,
-        "feature_count": len(rows),
-        "optional_count": len(optional),
+        **orch_state.budget_plan,
+        "agent_run": ser_agent_run(run_row),
     }
 
 
