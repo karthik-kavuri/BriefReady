@@ -27,11 +27,8 @@ def get_session(
     if sid:
         sess = db.get(AnonSession, sid)
         if sess:
-            now = datetime.now(timezone.utc)
-            last = sess.last_seen if sess.last_seen.tzinfo else sess.last_seen.replace(tzinfo=timezone.utc)
-            if (now - last).total_seconds() > 60:
-                sess.last_seen = now
-                db.commit()
+            sess.last_seen = datetime.now(timezone.utc)
+            db.commit()
             return sess
 
     sess = AnonSession(id=_new_id())

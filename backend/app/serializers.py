@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    BriefVersion, ClientResponse, Conflict, Deliverable,
-    PricingFeature, Project, Question, Requirement, ScopeChange,
+    BriefVersion, ClientResponse, Conflict, Deliverable, PricingFeature, Project,
+    Question, Requirement, ScopeChange,
 )
 from app.services import workspace
 from app.services.rules import _fmt_inr
@@ -186,7 +186,9 @@ def workspace_payload(db: Session, p: Project) -> dict:
             "created_at": iso(snapshot.created_at) if snapshot else None,
             "versions": len(p.snapshots),
         },
-        "review_warning": bool(p.analysis_error),
+        "analysis_state": p.analysis_state,
+        "analysis_error": p.analysis_error,
+        "analysis_model": p.last_model,
         "sources": ([{"id": s.id, "text": s.text, "kind": "request", "seq": s.seq} for s in p.snapshots]
                     + [{"id": r.id, "text": r.text, "kind": "response", "seq": r.seq} for r in responses]),
         "requirements": [requirement(r) for r in reqs],

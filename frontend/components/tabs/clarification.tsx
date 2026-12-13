@@ -136,7 +136,10 @@ export function ClarificationTab({
       ].filter(Boolean);
       push({
         title: bits.length ? bits.join(" · ") : "Response saved",
-        description: "Nothing is applied to the agreed scope without your decision.",
+        description:
+          res.ai_status === "failed"
+            ? "Check the matched answers before relying on them."
+            : "Nothing is applied to the agreed scope without your decision.",
         tone: res.conflicts.length ? "info" : "success",
       });
     } catch (e) {

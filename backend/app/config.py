@@ -24,15 +24,14 @@ class Settings(BaseSettings):
     # --- AI provider ----------------------------------------------------
     ai_provider: Literal["gemini", "adaption"] = "adaption"
     adaption_api_key: str = ""
-    adaption_model: str = "glm-5.3-flash"
+    adaption_model: str = "gemma-4-26b-a4b-it"
     adaption_review_model: str = ""
-    adaption_fallback_model: str = "gemma-4-26b-a4b-it"
-    adaption_timeout_seconds: float = 120.0
+    adaption_fallback_model: str = ""
+    adaption_timeout_seconds: float = 25.0
     adaption_max_output_tokens: int = 8192
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
-    gemini_timeout_seconds: float = 60.0
-    analysis_job_timeout_seconds: float = 300.0
+    gemini_timeout_seconds: float = 6.0
     ai_enabled: bool = True
     # Hard cap so a hostile or huge request cannot burn the free tier.
     max_ai_input_chars: int = 12000

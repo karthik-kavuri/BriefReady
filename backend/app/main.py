@@ -9,8 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.services import jobs
-from app.db import SessionLocal, run_migrations
+from app.services import ai
+from app.db import run_migrations
 from app.routers import brief, clarify, money, projects
 from app.session import get_session  # noqa: F401 - imported so the cookie dependency is registered
 
@@ -20,8 +20,6 @@ log = logging.getLogger("briefready")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run_migrations()
-    with SessionLocal() as db:
-        jobs.fail_interrupted_jobs_on_startup(db)
     log.info("BriefReady API ready (env=%s)", settings.environment)
     yield
 
@@ -52,10 +50,15 @@ async def value_error_handler(_: Request, exc: ValueError):
 
 @app.get("/api/health")
 def health():
+    configured = ai.is_configured()
     return {
         "status": "ok",
         "environment": settings.environment,
         "revision": settings.app_revision,
+        "ai_configured": configured,
+        "ai_provider": settings.ai_provider,
+        "model": ai.model_name() if configured else "rules-only",
+        "review_model": ai.model_name(review=True) if configured else "rules-only",
     }
 
 

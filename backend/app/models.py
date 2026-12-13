@@ -92,12 +92,6 @@ class Project(Base, TimestampMixin):
     conflicts: Mapped[list["Conflict"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
-    jobs: Mapped[list["AnalysisJob"]] = relationship(
-        back_populates="project", cascade="all, delete-orphan", order_by="AnalysisJob.created_at.desc()"
-    )
-    agent_runs: Mapped[list["AgentRun"]] = relationship(
-        back_populates="project", cascade="all, delete-orphan", order_by="AgentRun.created_at.desc()"
-    )
 
 
 class RequestSnapshot(Base):
@@ -307,75 +301,3 @@ class Deliverable(Base, TimestampMixin):
     )
 
     project: Mapped[Project] = relationship(back_populates="deliverables")
-
-
-class AnalysisJob(Base, TimestampMixin):
-    """Background AI analysis / reply-processing job for a project."""
-
-    __tablename__ = "analysis_jobs"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
-    project_id: Mapped[str] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    kind: Mapped[str] = mapped_column(String(32))  # analyze_request | reanalyze | process_response
-    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued | running | done | failed
-    stage: Mapped[str] = mapped_column(String(32), default="queued")
-    progress_message: Mapped[str] = mapped_column(String(300), default="Queued for analysis…")
-    payload_json: Mapped[str] = mapped_column(Text, default="{}")
-    result_json: Mapped[str] = mapped_column(Text, default="{}")
-    error: Mapped[str] = mapped_column(Text, default="")
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    project: Mapped[Project] = relationship(back_populates="jobs")
-
-
-class AgentRun(Base, TimestampMixin):
-    """Persisted execution record for a multi-agent orchestrator run."""
-
-    __tablename__ = "agent_runs"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
-    project_id: Mapped[str] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    session_id: Mapped[str] = mapped_column(String(64), index=True)
-    job_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    intent: Mapped[str] = mapped_column(String(40))
-    status: Mapped[str] = mapped_column(String(16), default="running", index=True)
-    selected_agents_json: Mapped[str] = mapped_column(Text, default="[]")
-    total_duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
-    fallback_count: Mapped[int] = mapped_column(Integer, default=0)
-    summary: Mapped[str] = mapped_column(Text, default="")
-    error: Mapped[str] = mapped_column(Text, default="")
-
-    project: Mapped[Project] = relationship(back_populates="agent_runs")
-    steps: Mapped[list["AgentStep"]] = relationship(
-        back_populates="run", cascade="all, delete-orphan", order_by="AgentStep.seq"
-    )
-
-
-class AgentStep(Base):
-    """Individual specialized agent execution step within an AgentRun."""
-
-    __tablename__ = "agent_steps"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
-    run_id: Mapped[str] = mapped_column(
-        ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True
-    )
-    seq: Mapped[int] = mapped_column(Integer, default=1)
-    agent_name: Mapped[str] = mapped_column(String(64))
-    role: Mapped[str] = mapped_column(String(120), default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending")
-    model_used: Mapped[str] = mapped_column(String(80), default="")
-    fallback_used: Mapped[bool] = mapped_column(Boolean, default=False)
-    fallback_reason: Mapped[str] = mapped_column(Text, default="")
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    summary: Mapped[str] = mapped_column(Text, default="")
-    output_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-    run: Mapped[AgentRun] = relationship(back_populates="steps")

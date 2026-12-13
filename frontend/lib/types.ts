@@ -187,7 +187,9 @@ export interface Project extends ProjectSummary {
     created_at: string | null;
     versions: number;
   };
-  review_warning: boolean;
+  analysis_state: string;
+  analysis_error: string;
+  analysis_model: string;
   sources: { id: string; text: string; kind: string; seq: number }[];
   requirements: Requirement[];
   questions: Question[];
@@ -200,6 +202,18 @@ export interface Project extends ProjectSummary {
   versions: BriefVersion[];
   brief: BriefVersion | null;
   has_requirement_rows: boolean;
+}
+
+export interface Diagnostic {
+  engine: string;
+  ai_status: string;
+  ai_detail: string;
+  ai_returned?: number;
+  ai_accepted?: number;
+  ai_rejected_quote?: number;
+  ai_downgraded?: number;
+  ai_duplicate?: number;
+  unclear_review?: { status: string; approved: number };
 }
 
 export interface OptimizeResult {

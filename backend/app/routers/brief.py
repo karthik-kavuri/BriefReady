@@ -7,8 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents.base import AgentIntent
-from app.agents.orchestrator import orchestrator
 from app.db import get_db
 from app.models import BriefVersion, ClientResponse, Deliverable, Project, RequestSnapshot
 from app.ratelimit import limit
@@ -54,12 +52,7 @@ def review_share(
         raise HTTPException(status_code=413, detail="This content is too long for a complete AI review. No copy or download was released.")
     db.rollback()
     try:
-        _run_row, orch_state = orchestrator.run(
-            db, project, project.session_id, AgentIntent.REVIEW_SHARE, payload.text,
-            metadata={"kind": payload.kind, "source": source},
-        )
-        verdict = orch_state.quality_verdict
-        db.commit()
+        verdict = ai.review_for_sharing(payload.kind, payload.text, source)
     except (ai.AIUnavailable, ValueError, TypeError):
         raise HTTPException(status_code=503, detail="AI review is unavailable. Try again before sharing.") from None
     if not isinstance(verdict, dict) or type(verdict.get("approved")) is not bool:
@@ -79,7 +72,6 @@ def refresh(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
-    orchestrator.run(db, project, project.session_id, AgentIntent.REFRESH_BRIEF)
     row = workspace.refresh_brief(db, project, force=True)
     return brief_version(row)
 
@@ -140,17 +132,10 @@ def compare_version(
             raise HTTPException(status_code=404, detail="Comparison version not found")
     else:
         base = workspace.working_brief(db, project)
-    diff = _diff(base.sections, target.sections)
-    run_row, orch_state = orchestrator.run(
-        db, project, project.session_id, AgentIntent.COMPARE_VERSIONS,
-        metadata={"diff": diff},
-    )
-    db.commit()
     return {
         "base": brief_version(base, full=False),
         "target": brief_version(target, full=False),
-        "diff": diff,
-        "summary": orch_state.brief_plan.get("summary", ""),
+        "diff": _diff(base.sections, target.sections),
     }
 
 
