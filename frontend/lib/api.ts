@@ -212,6 +212,9 @@ export const api = {
       body: JSON.stringify({ sections, edited_fields }),
     }),
 
+  decideBriefSuggestion: (projectId: string, decision: "accept" | "reject") =>
+    request(`/api/projects/${projectId}/brief/suggestion/${decision}`, { method: "POST" }),
+
   refreshBrief: (projectId: string) =>
     request(`/api/projects/${projectId}/brief/refresh`, { method: "POST" }),
 

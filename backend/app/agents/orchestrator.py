@@ -22,6 +22,7 @@ from app.agents.base import (
     event_broker,
     utc_iso,
 )
+from app.agents.clarification_reply import ClarificationReplyAgent
 from app.agents.specialists import (
     BriefGenerationAgent,
     BudgetIntelligenceAgent,
@@ -45,6 +46,7 @@ class AgentOrchestrator:
         self._registry: dict[str, BaseAgent] = {
             agent.name: agent
             for agent in (
+                ClarificationReplyAgent(),
                 RequirementExtractionAgent(),
                 EvidenceVerificationAgent(),
                 ConflictResolutionAgent(),
@@ -73,6 +75,7 @@ class AgentOrchestrator:
             ]
         if ctx.intent == AgentIntent.PROCESS_REPLY:
             return [
+                ["ClarificationReplyAgent"],
                 ["RequirementExtractionAgent"],
                 ["EvidenceVerificationAgent"],
                 ["QualityReviewAgent"],

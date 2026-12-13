@@ -1,6 +1,7 @@
 """Typed agent contracts, scoped context builder, and real-time event broker."""
 from __future__ import annotations
 
+import json
 import queue
 import threading
 from abc import ABC, abstractmethod
@@ -65,33 +66,20 @@ class AgentContext(BaseModel):
         return [q for q in self.clarification_history if q.get("status") == "open" and not q.get("dismissed")]
 
     def to_prompt_context(self) -> str:
-        """Compact, prompt-safe project context without sensitive or unrelated records."""
-        lines: list[str] = []
-        if self.original_request:
-            lines.append("<original_brief>\n" + self.original_request[:1500] + "\n</original_brief>")
-        active_items = (
-            self.confirmed_requirements[:15]
-            + self.unclear_requirements[:10]
-            + self.excluded_requirements[:10]
-        )
-        if active_items:
-            scope_lines = [
-                f"- [{r['id']}] ({r['category']}) {r['field']}: {r['title']}"
-                + (f" = {r['value']}" if r.get("value") else "")
-                for r in active_items
-            ]
-            lines.append("<current_scope>\n" + "\n".join(scope_lines) + "\n</current_scope>")
-        open_qs = self.open_questions()
-        if open_qs:
-            q_lines = [
-                f"- question_id={q['id']} ({q['code']}, field={q['field']}): {q['text']}"
-                for q in open_qs[:15]
-            ]
-            lines.append("<open_questions>\n" + "\n".join(q_lines) + "\n</open_questions>")
-        if self.budget_constraints.get("client_budget_paise") is not None:
-            inr = round(self.budget_constraints["client_budget_paise"] / 100, 2)
-            lines.append(f"<budget_constraint>Client budget: INR {inr:g}</budget_constraint>")
-        return "\n".join(lines)
+        """Keep complete relevant evidence and stable IDs across semantic stages."""
+        from app.services.input_guard import mask_directives
+        data = {
+            "original_brief": self.original_request,
+            "current_scope": self.confirmed_requirements + self.unclear_requirements + self.excluded_requirements,
+            "prior_responses": self.previous_responses,
+            "open_questions": [{**q, "question_id": q["id"]} for q in self.open_questions()],
+            "answered_questions": [q for q in self.clarification_history if q.get("status") == "answered"],
+            "pending_conflicts": self.pending_conflicts,
+            "scope_decisions": self.scope_changes,
+            "budget_constraints": self.budget_constraints,
+        }
+        return mask_directives(json.dumps(data, ensure_ascii=False))
+
 
 
 class AgentResult(BaseModel):
@@ -171,6 +159,8 @@ class OrchestratorState(BaseModel):
     extraction_diag: dict[str, Any] = Field(default_factory=dict)
     flagged_items: dict[str, Any] = Field(default_factory=dict)
     question_updates: dict[str, Any] = Field(default_factory=dict)
+    response_decisions: dict[str, Any] = Field(default_factory=dict)
+    response_decision_meta: dict[str, Any] = Field(default_factory=dict)
     clarification_plan: dict[str, Any] = Field(default_factory=dict)
     conflict_plan: dict[str, Any] = Field(default_factory=dict)
     scope_plan: dict[str, Any] = Field(default_factory=dict)

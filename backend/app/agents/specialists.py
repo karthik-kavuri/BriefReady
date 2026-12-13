@@ -703,6 +703,18 @@ class BriefGenerationAgent(BaseAgent):
                 tool_calls=["brief._diff"], data=state.brief_plan,
             )
 
+        payload = ctx.metadata.get("brief_document_input")
+        if payload and ctx.use_ai and ai.is_configured():
+            from app.services.brief_document import generate
+            document = generate(payload)
+            state.brief_plan = {"document": document}
+            return AgentResult(
+                agent_name=self.name, role=self.role, feature_key="project_brief_generation",
+                status=AgentStatus.COMPLETED, model_used=ai.model_name(review=True),
+                duration_ms=_ms(t0), llm_calls=2, summary="Generated and reviewed the editable project brief.",
+                data=state.brief_plan,
+            )
+
         summary = "Structured brief sections prepared from validated requirements, open questions, and pending conflicts."
         state.brief_plan = {"ready": True}
         b_key = "project_brief_regeneration" if ctx.intent == AgentIntent.REFRESH_BRIEF else "project_brief_generation"

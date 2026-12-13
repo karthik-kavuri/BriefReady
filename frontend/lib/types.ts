@@ -102,7 +102,19 @@ export interface Conflict {
   created_at: string;
 }
 
+export interface GeneratedBriefDocument {
+  title: string;
+  summary: string;
+  sections: { key: string; heading: string; paragraphs: string[]; bullets: string[];
+    requirement_ids: string[]; evidence_refs: string[];
+    status: "confirmed" | "excluded" | "conditional" | "pending" | "estimate" }[];
+  unresolved_decisions: string[];
+  validation_warnings: string[];
+}
+
 export interface BriefSections {
+  generated_document?: GeneratedBriefDocument;
+  suggested_document?: BriefSections;
   title?: string;
   client?: string;
   overview?: string;

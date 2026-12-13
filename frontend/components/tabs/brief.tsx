@@ -184,6 +184,20 @@ export function BriefTab({
   return (
     <div className="workspace-columns grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-3">
+        {sections.suggested_document ? (
+          <Alert tone="warn">
+            Updated project facts are ready to review alongside your edited brief.
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" onClick={() => setPreview({ title: "Suggested brief", sections: sections.suggested_document })}>Review suggestion</Button>
+              {(["accept", "reject"] as const).map((decision) => (
+                <Button key={decision} size="sm" onClick={async () => {
+                  await api.decideBriefSuggestion(project.id, decision);
+                  onChange(await api.getProject(project.id));
+                }}>{decision === "accept" ? "Accept replacement" : "Keep my draft"}</Button>
+              ))}
+            </div>
+          </Alert>
+        ) : null}
         {brief.stale ? (
           <Alert tone="warn">
             This project changed, but you have edited this
@@ -238,7 +252,7 @@ export function BriefTab({
               <Button size="sm" variant="secondary" loading={downloading} disabled={documentEditing} title={documentEditing ? "Save your document before downloading" : undefined} onClick={() => downloadPdf()}>
                 <Download className="h-3.5 w-3.5" /> Download PDF
               </Button>
-              <CopyButton text={documentText} review={review("brief")} label="Copy brief" />
+              <CopyButton text={documentText} label="Copy brief" />
               <Button
                 size="sm"
                 variant="primary"
@@ -301,7 +315,6 @@ export function BriefTab({
                             <CopyButton
                               text={String(sections[key] ?? "To be confirmed")}
                               label={`Copy ${label}`}
-                              review={review("brief")}
                             />
                             <button
                               onClick={() => {
@@ -682,7 +695,6 @@ export function BriefTab({
                       </Button>
                       <CopyButton
                         text={serialise(project, v.sections)}
-                        review={review("brief", v.id)}
                         label="Copy saved brief"
                       />
                     </div>

@@ -79,8 +79,25 @@ def refresh(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
-    orchestrator.run(db, project, project.session_id, AgentIntent.REFRESH_BRIEF)
     row = workspace.refresh_brief(db, project, force=True)
+    return brief_version(row)
+
+
+@router.post("/projects/{project_id}/brief/suggestion/{decision}")
+def decide_suggestion(decision: str, project: Project = Depends(get_project), db: Session = Depends(get_db)):
+    if decision not in {"accept", "reject"}:
+        raise HTTPException(status_code=400, detail="Choose accept or reject.")
+    row = workspace.working_brief(db, project)
+    sections = row.sections
+    suggestion = sections.pop("suggested_document", None)
+    if suggestion is None:
+        raise HTTPException(status_code=409, detail="There is no pending document suggestion.")
+    if decision == "accept":
+        sections = suggestion
+        row.edited_fields = "[]"
+    row.content = json.dumps(sections, ensure_ascii=False)
+    row.stale = decision == "reject"
+    db.commit()
     return brief_version(row)
 
 

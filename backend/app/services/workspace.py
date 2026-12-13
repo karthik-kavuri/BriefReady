@@ -574,15 +574,12 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
 
     context = _build_reply_context(db, project)
     text = mask_directives(text)
-    from app.agents.response_pipeline import response_pipeline
-
-    reply_decisions, reply_meta = response_pipeline.decide(
-        open_q_dicts, text, context=context, use_ai=use_ai,
-    )
     _run_row, orch_state = orchestrator.run(
         db, project, project.session_id, AgentIntent.PROCESS_REPLY, text,
         use_ai=use_ai, progress_cb=progress_cb,
     )
+    reply_decisions = orch_state.response_decisions
+    reply_meta = orch_state.response_decision_meta
     ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
     diag["agent_run_id"] = _run_row.id
     diag["selected_agents"] = orch_state.selected_agents
@@ -740,15 +737,16 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             _norm(current_provider.value) == _norm(finding.value)
         ):
             continue
-        if finding.category == "excluded":
+        if finding.category == "excluded" or (finding.intent and finding.intent.action == "defer"):
             comparable_fields = {"feature", "scope_detail"} if finding.field in {"feature", "scope_detail"} else {finding.field}
             for previous in db.scalars(select(Requirement).where(
                 Requirement.project_id == project.id, Requirement.field.in_(comparable_fields),
                 Requirement.status == "active", Requirement.category == "unclear",
             )):
-                if _norm(previous.title) == _norm(finding.title) or (
+                same_item = _norm(previous.title) == _norm(finding.title) or (
                     finding.field in {"feature", "scope_detail"} and _same_feature(previous.title, finding.title)
-                ):
+                )
+                if same_item:
                     previous.status = "superseded"
         explanation = (finding.explanation if finding.origin == extraction_service.REVIEWED_UNCLEAR or not scope_finding
                        else rules.describe_intent(finding.title, finding.intent))
@@ -1448,13 +1446,59 @@ def compose_brief(db: Session, project: Project) -> dict:
 
 def refresh_brief(db: Session, project: Project, force: bool = False) -> BriefVersion:
     row = working_brief(db, project)
+    from app.services import ai, brief_document
+    from app.agents.base import AgentIntent
+    from app.agents.orchestrator import orchestrator
+
     edited = json.loads(row.edited_fields or "[]")
-    if edited and not force:
+    previous = row.sections
+    facts = compose_brief(db, project)
+    hashes = {key: brief_document.fingerprint(value) for key, value in facts.items()}
+    old_hashes = previous.get("document_fact_hashes", {})
+    changed = [key for key, digest in hashes.items() if old_hashes.get(key) != digest]
+    if not changed and previous.get("generated_document"):
+        return row
+    if ai.is_configured():
+        requirements = db.scalars(select(Requirement).where(
+            Requirement.project_id == project.id, Requirement.status == "active",
+        )).all()
+        request = project.snapshots[-1].text if project.snapshots else ""
+        payload = {
+            "original_request": request, "facts": facts,
+            "requirements": [{"id": r.id, "title": r.title, "value": r.value,
+                              "category": r.category, "quote": r.quote} for r in requirements],
+            "client_responses": [r.text for r in project.responses],
+            "existing_document": previous.get("generated_document"),
+            "existing_user_authored_brief": previous.get("rich_document_text", ""),
+            "changed_fact_keys": changed,
+        }
+        try:
+            _, state = orchestrator.run(db, project, project.session_id, AgentIntent.REFRESH_BRIEF,
+                                        metadata={"brief_document_input": payload})
+            document = state.brief_plan.get("document")
+            if document:
+                rich, text = brief_document.render(document)
+                generated = {**facts, "generated_document": document, "rich_document": rich,
+                             "rich_document_text": text, "document_fact_hashes": hashes}
+                if edited:
+                    row.content = json.dumps({**previous, "suggested_document": generated}, ensure_ascii=False)
+                    row.stale = True
+                else:
+                    row.content = json.dumps(generated, ensure_ascii=False)
+                    row.stale = False
+                db.commit()
+                return row
+        except (ValueError, ai.AIUnavailable):
+            # Keep the last document and mark it for review when generation is unavailable.
+            if previous.get("rich_document"):
+                row.stale = True
+                db.commit()
+                return row
+    if edited:
         row.stale = True
         db.commit()
         return row
-    row.content = json.dumps(compose_brief(db, project), ensure_ascii=False)
-    row.edited_fields = "[]"
+    row.content = json.dumps(facts, ensure_ascii=False)
     row.stale = False
     db.commit()
     return row

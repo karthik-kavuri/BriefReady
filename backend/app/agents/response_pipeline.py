@@ -13,8 +13,8 @@ mapping.
 from __future__ import annotations
 
 from app.services import ai
-from app.services.evidence import validate_quote
-from app.services.input_guard import mask_directives
+from app.agents.clarification_contracts import validate_decisions
+from pydantic import ValidationError
 
 
 class ResponseDecisionPipeline:
@@ -64,7 +64,7 @@ class ResponseDecisionPipeline:
         except Exception as exc:  # noqa: BLE001 - provider failure keeps questions open
             meta["status"] = "fallback"
             meta["fallback_used"] = True
-            meta["fallback_reason"] = str(exc)[:200]
+            meta["fallback_reason"] = "Clarification provider failed (" + type(exc).__name__ + ")."
             return {}, meta
 
         if isinstance(raw, list):
@@ -77,26 +77,13 @@ class ResponseDecisionPipeline:
             meta["fallback_reason"] = "Response matching returned no valid decisions."
             return {}, meta
 
-        by_id = {str(q["id"]): q for q in open_questions}
-        matches: dict[str, tuple[str, str, str]] = {}
-        for review in reviews:
-            if not isinstance(review, dict):
-                continue
-            qid = str(review.get("id", "")).strip()
-            if qid not in by_id or qid in matches:
-                continue
-            decision = str(review.get("decision", "")).strip().lower()
-            if decision not in {"answered", "already_answered", "declined"}:
-                continue
-            check = validate_quote(reply_text, str(review.get("evidence_quote", "") or "").strip())
-            if not check.ok:
-                continue
-            exact = reply_text[check.start:check.end]
-            answer = " ".join(str(review.get("answer", "") or "").split())[:300]
-            if not answer or mask_directives(answer) != answer:
-                answer = exact[:220]
-            status = "declined" if decision == "declined" else "answered"
-            matches[qid] = (status, answer, exact)
+        try:
+            matches = validate_decisions(reviews, open_questions, reply_text)
+        except ValidationError:
+            meta["status"] = "fallback"
+            meta["fallback_used"] = True
+            meta["fallback_reason"] = "Clarification decisions did not match the response contract."
+            return {}, meta
 
         meta["engine"] = "ai"
         meta["status"] = "ok"

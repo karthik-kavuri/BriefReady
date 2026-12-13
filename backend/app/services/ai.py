@@ -402,7 +402,7 @@ def review_flagged_items(
     primary = model_name(review=True)
     payload = {
         "source_text": source[: settings.max_ai_input_chars],
-        "context": context[:3000],
+        "context": context,
         "flagged_requirements": flagged_requirements,
         "unmatched_questions": unmatched_questions,
     }
@@ -452,7 +452,7 @@ def review_unclear_requirements(candidates: list[dict], source: str, context: st
             system_prompt_for("unclear_requirements"),
             json.dumps({
                 "client_message": source[:settings.max_ai_input_chars],
-                "context": context[:3000],
+                "context": context,
                 "candidates": candidates,
             }, ensure_ascii=False),
             "unclear_requirements_review",
@@ -484,15 +484,19 @@ def review_questions(
         "<client_text>\n" + client_text[: settings.max_ai_input_chars] + "\n</client_text>\n\n"
     )
     if context.strip():
-        user_prompt += "<context>\n" + context.strip()[:3000] + "\n</context>\n\n"
+        user_prompt += "<context>\n" + context.strip() + "\n</context>\n\n"
     user_prompt += "<candidates>\n" + json.dumps(candidates, ensure_ascii=False) + "\n</candidates>"
+    schema = QUESTION_REVIEW_SCHEMA
+    if feature_key == "client_response_matching":
+        from app.agents.clarification_contracts import ClarificationDecisions
+        schema = ClarificationDecisions.model_json_schema()
     primary = model_name(review=True)
     parsed, _, _ = _run_with_fallback(
         "question_review",
         primary,
         lambda: _call_provider(
             system_prompt_for(feature_key), user_prompt, "question_reviews",
-            QUESTION_REVIEW_SCHEMA, max_tokens=4096,
+            schema, max_tokens=4096,
         ),
     )
     reviews = parsed.get("reviews", [])
