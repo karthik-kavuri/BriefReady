@@ -1,8 +1,7 @@
 """Structured-output clients for Gemini and Adaption.
 
-The AI is an *accelerator*, never an authority: every item it returns is
-re-validated against the request text by app/services/evidence.py before it is
-stored. If the provider fails, callers fall back to the deterministic engine.
+The provider interprets client requests. The backend validates evidence and
+applies workspace rules before writing any state.
 """
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ Rules you must never break:
    Use "excluded" when the request explicitly says something is not wanted.
    Never return "missing": the application derives missing decisions separately.
 6. `title` is a short noun phrase (max 6 words). `field` is one of:
-   feature, budget, deadline, page_count, payment_gateway, hosting, content_ownership,
+   feature, scope_detail, budget, deadline, page_count, payment_gateway, order_payment_method, hosting, content_ownership,
    acceptance_criteria, definition_of_done, design_direction, performance_target,
    security_requirements, integrations, admin_scope, mobile_platform, maintenance, other.
 7. `explanation` is one short sentence a freelancer could show a client. For an unclear
@@ -49,7 +48,18 @@ Rules you must never break:
     client wording if present. Treat past use and bare mentions as background, never approval.
     Apply shared trailing qualifiers to the whole coordinated list, not unrelated clauses.
     Identify the incoming and outgoing items separately in replacements. A named provider
-    and the general ability to take online payments are distinct. Cash on delivery is not online payment."""
+    and the general ability to take online payments are distinct. Cash on delivery and paying
+    in person are order_payment_method facts, not online payment features.
+14. Use feature for a distinct work item. Use scope_detail for an existing feature's pages,
+    data fields, content, or behavior that should appear in the brief without a separate line
+    item. Preserve what each separate website must show and what each form must collect.
+    Return each named website once and do not emit a generic group of websites as another item.
+15. On a reply, extract decisions from <request> only. <context> describes the agreed scope
+    and existing questions. Do not repeat old requirements or infer scope from background.
+    A request to keep an existing item is not an addition. A change of payment provider alone
+    leaves the ability to accept online payments in place.
+16. Use a current, explicit client decision as evidence. If the client sets a budget, quote the
+    amount and the words tying it to the budget. Preserve ownership and what the client supplies."""
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",

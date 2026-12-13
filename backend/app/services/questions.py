@@ -142,6 +142,20 @@ def generate(extraction: Extraction, source: str = "") -> list[dict]:
         q.pop("_contextual", None)
 
     confirmed = {f.title: f for f in extraction.findings if f.category == "confirmed" and f.quote}
+    if ("Order placement" in confirmed and not any(
+        f.field == "order_payment_method" and f.category == "confirmed" for f in extraction.findings
+    )):
+        payment_exclusion = next(
+            (f for f in extraction.findings if f.title == "Online payments" and f.category == "excluded"), None,
+        )
+        if payment_exclusion:
+            out.append({
+                "text": "How should customers pay for their orders, for example by cash on delivery?",
+                "field": "order_payment_method",
+                "priority": 5,
+                "requirement_title": payment_exclusion.title,
+                "requirement_quote": payment_exclusion.quote,
+            })
     for title, field, priority, question, answered_pattern in FEATURE_QUESTIONS:
         finding = confirmed.get(title)
         if finding and not re.search(answered_pattern, source, re.I):

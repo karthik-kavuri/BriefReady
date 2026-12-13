@@ -159,10 +159,9 @@ def test_replacement_demotes_old_outputs_without_erasing_history(client):
 
 
 def test_tolerant_ai_quote_is_canonicalized_to_exact_source():
-    from app.services.extraction import merge
-    from app.services.rules import Extraction
+    from app.services.extraction import validate_model_findings
     source="Build a custom   approval workflow."
-    result,_=merge(source,Extraction(),[{"title":"Approval workflow","field":"feature","category":"confirmed","quote":"custom approval workflow"}])
+    result,_=validate_model_findings(source, [{"title":"Approval workflow","field":"feature","category":"confirmed","quote":"custom approval workflow"}])
     assert result.findings[0].quote=="custom   approval workflow"
     row=result.findings[0]
     assert source[row.start:row.end]==row.quote

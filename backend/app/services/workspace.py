@@ -33,6 +33,9 @@ DESIGN_WORDS = re.compile(
 DONE_WORDS = re.compile(r"\b(launch|go[- ]live|handover|hand over|deploy\w*|sign[- ]?off|acceptance)\b", re.I)
 ADMIN_WORDS = re.compile(r"\b(manage|add|edit|view|upload|approve|orders|products|customers|users|inventory)\b", re.I)
 MOBILE_WORDS = re.compile(r"\b(responsive|android|ios|mobile|tablet|desktop)\b", re.I)
+ORDER_PAYMENT_QUESTION = re.compile(
+    r"\bcash on delivery\b|\bpayment method\b|\bhow\b[^?]*\bpay\b|\bcomplete (?:their|the) orders\b", re.I,
+)
 
 # Removing a capability also retires the question it caused.
 FEATURE_QUESTION_FIELDS = {
@@ -263,7 +266,7 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     project.status = "analyzed"
     project.analysis_state = "done"
     project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
-    project.last_model = (diag.get("model") or "") if diag.get("engine") == "hybrid" else "rules-engine"
+    project.last_model = (diag.get("model") or "") if diag.get("ai_status") == "ok" else "rules-engine"
     db.commit()
 
     ensure_pricing(db, project)
@@ -291,13 +294,16 @@ def reconcile_request_scope(db: Session, project: Project) -> None:
         if _norm(deliverable.text) in features:
             deliverable.origin = "confirmed"
         elif deliverable.origin == "confirmed":
-            deliverable.origin = "proposed"
+            if not deliverable.done and rules.COLLECTIVE_SITE_REFERENCE.fullmatch(deliverable.text):
+                db.delete(deliverable)
+            else:
+                deliverable.origin = "proposed"
     for price in db.scalars(select(PricingFeature).where(PricingFeature.project_id == project.id)):
         if price.origin != "estimate":
             continue
-        requirement = features.get(_norm(price.name)) or features_by_ckey.get(
-            extraction_service.canonical_key_for("feature", price.name)
-        )
+        requirement = features.get(_norm(price.name))
+        if not requirement and not rules.COLLECTIVE_SITE_REFERENCE.fullmatch(price.name):
+            requirement = features_by_ckey.get(extraction_service.canonical_key_for("feature", price.name))
         if requirement:
             price.requirement_id = requirement.id
         else:
@@ -308,7 +314,7 @@ def reconcile_request_scope(db: Session, project: Project) -> None:
         project.budget_source = "unknown"
 
 
-def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None:
+def _answer_for(question_row: Question, ex, text: str, *, use_rule_matching: bool) -> tuple[str, str] | None:
     field = question_row.field
 
     if field == "budget" and ex.budget_paise:
@@ -317,6 +323,10 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         return ex.deadline_text, ex.deadline_quote
     if field == "payment_gateway" and ex.payment_provider:
         return ex.payment_provider, ex.payment_quote
+    if field in {"order_flow", "payment_method", "order_payment", "payment_flow"} and ORDER_PAYMENT_QUESTION.search(question_row.text):
+        for finding in ex.findings:
+            if finding.field == "order_payment_method" and finding.category == "confirmed":
+                return finding.value, finding.quote
     if field == "admin_scope" and any(
         f.title == "Admin dashboard" and f.category != "confirmed" for f in ex.findings
     ):
@@ -330,13 +340,15 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         if _norm(finding.field) == _norm(field):
             return (finding.value or finding.title), finding.quote
 
+    if not use_rule_matching:
+        return None
     if field == "design_direction":
         hit = _sentence_with(text, DESIGN_WORDS)
         if hit:
             return hit[0][:300], hit[0]
     if field == "definition_of_done" or field == "acceptance_criteria":
         hit = _sentence_with(text, DONE_WORDS)
-        if hit:
+        if hit and not any(f.field == "budget" and f.quote in hit[0] for f in ex.findings if f.quote):
             return hit[0][:300], hit[0]
     if field == "admin_scope":
         # Only a sentence that is actually about the admin area answers this;
@@ -355,6 +367,30 @@ def _answer_for(question_row: Question, ex, text: str) -> tuple[str, str] | None
         hit = _sentence_with(text, MOBILE_WORDS)
         if hit:
             return hit[0][:300], hit[0]
+    return None
+
+
+def _same_feature(a: str, b: str) -> bool:
+    key = extraction_service.canonical_key_for("feature", a)
+    return _norm(a) == _norm(b) or (
+        key != "feature:website" and key == extraction_service.canonical_key_for("feature", b)
+    )
+
+
+def _matching_exclusion(question: Question, linked: Requirement | None, findings):
+    for finding in findings:
+        if finding.category != "excluded" or not finding.intent or finding.intent.action != "exclude":
+            continue
+        scope_fields = {"feature", "scope_detail"}
+        if linked and linked.field in scope_fields and finding.field in scope_fields and _same_feature(linked.title, finding.title):
+            return finding
+        if question.field in scope_fields and finding.field in scope_fields and re.search(
+            rf"\b{re.escape(_norm(finding.title))}\b", _norm(question.text),
+        ):
+            return finding
+        if (question.field == finding.field == "payment_gateway" and linked
+                and linked.field == "payment_gateway" and _norm(linked.value) == _norm(finding.value)):
+            return finding
     return None
 
 
@@ -449,6 +485,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     context = _build_reply_context(db, project)
     text = mask_directives(text)
     ex, diag = extraction_service.analyze(text, use_ai=use_ai, context=context)
+    ai_authoritative = diag.get("ai_status") == "ok"
     db.add(response)
     db.flush()
     project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
@@ -471,13 +508,9 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     open_questions = db.scalars(
         select(Question).where(Question.project_id == project.id, Question.status == "open")
     ).all()
-    for q in open_questions:
-        if q.field == "payment_gateway" and provider_pending:
-            continue
-        match = _answer_for(q, ex, text)
-        if not match:
-            continue
-        value, quote = match
+    exclusion_answers = set()
+
+    def record_answer(q, value, quote):
         q.status = "answered"
         q.answer = value
         q.answer_quote = quote
@@ -485,11 +518,23 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         q.answered_at = _now()
         answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
 
+    for q in open_questions:
+        if q.field != "payment_gateway" or not provider_pending:
+            match = _answer_for(q, ex, text, use_rule_matching=not ai_authoritative)
+            if match:
+                record_answer(q, *match)
+                continue
+        linked = db.get(Requirement, q.requirement_id) if q.requirement_id else None
+        excluded = _matching_exclusion(q, linked, ex.findings)
+        if excluded:
+            record_answer(q, excluded.quote, excluded.quote)
+            exclusion_answers.add(q.id)
+
     # Scope and money are answered only from validated findings. The question model
     # can help with other fields, but its quote still has to support the answer.
     still_open = [q for q in open_questions if q.status == "open" and not q.dismissed
                   and q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}]
-    if still_open and use_ai:
+    if still_open and ai_authoritative:
         ai_matches = question_service.match_reply_answers(
             [{"id": q.id, "field": q.field, "text": q.text, "priority": q.priority} for q in still_open],
             text, context=context,
@@ -500,17 +545,17 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
                 evidence = validate_quote(text, quote)
                 if not evidence.ok:
                     continue
+                if q.field in ANSWER_FIELDS and not any(
+                    f.field == q.field and f.category == "confirmed"
+                    and f.start <= evidence.start < f.end for f in ex.findings
+                ):
+                    continue
                 if any(f.intent and f.category != "confirmed" and
                        f.intent.start <= evidence.start < f.intent.end for f in ex.findings):
                     continue
                 if q.field != "feature" and scope_intent(text, evidence.start, evidence.end).category != "confirmed":
                     continue
-                q.status = "answered"
-                q.answer = value
-                q.answer_quote = quote
-                q.answer_response_id = response.id
-                q.answered_at = _now()
-                answered.append({"question_id": q.id, "code": q.code, "text": q.text, "answer": value})
+                record_answer(q, value, quote)
 
     # A first stated budget becomes the project budget.
     if ex.budget_paise and not project.client_budget_paise:
@@ -546,13 +591,29 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     # Answers become working requirements, except where a contradiction is
     # still open: those keep the previous fact until the user resolves it.
     for q in open_questions:
-        if q.status == "answered" and q.field not in conflicted_fields and q.answer:
+        if (q.status == "answered" and q.field not in conflicted_fields and q.answer
+                and q.id not in exclusion_answers and q.field != "order_payment_method"):
             _apply_answer(db, project, q.field, q.answer, q.answer_quote, response.id)
 
     for finding in ex.findings:
         if finding.category != "confirmed":
             continue
-        if finding.field == "order_payment_method" or (
+        if finding.field == "scope_detail":
+            if not db.scalar(select(Requirement.id).where(
+                Requirement.project_id == project.id, Requirement.field == finding.field,
+                Requirement.category == "confirmed", Requirement.status == "active",
+                Requirement.quote == finding.quote,
+            )):
+                db.add(Requirement(
+                    project_id=project.id, response_id=response.id, field=finding.field,
+                    title=finding.title, value=finding.value, category="confirmed", quote=finding.quote,
+                    quote_start=finding.start, quote_end=finding.end, explanation=finding.explanation,
+                    origin=finding.origin, confidence=finding.confidence,
+                ))
+        elif finding.field == "order_payment_method" or (
+            ai_authoritative and finding.field in {"hosting", "content_ownership"}
+            and not any(q.field == finding.field and q.status == "answered" for q in open_questions)
+        ) or (
             finding.field == "payment_gateway" and not current_provider and not provider_pending
             and not any(q.field == "payment_gateway" and q.status == "answered" for q in open_questions)
         ):
@@ -580,6 +641,16 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             _norm(current_provider.value) == _norm(finding.value)
         ):
             continue
+        if finding.category == "excluded":
+            comparable_fields = {"feature", "scope_detail"} if finding.field in {"feature", "scope_detail"} else {finding.field}
+            for previous in db.scalars(select(Requirement).where(
+                Requirement.project_id == project.id, Requirement.field.in_(comparable_fields),
+                Requirement.status == "active", Requirement.category == "unclear",
+            )):
+                if _norm(previous.title) == _norm(finding.title) or (
+                    finding.field in {"feature", "scope_detail"} and _same_feature(previous.title, finding.title)
+                ):
+                    previous.status = "superseded"
         explanation = (finding.explanation if finding.origin == extraction_service.REVIEWED_UNCLEAR or not scope_finding
                        else rules.describe_intent(finding.title, finding.intent))
         db.add(Requirement(
@@ -697,6 +768,10 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             changes.append({"feature": finding.title, "type": "modify"})
             pending.add(key)
         if finding.category == "excluded" and agreed and key not in pending:
+            if provider_pending and finding.title == "Online payments" and re.search(
+                r"\b(?:instead of|replace|switch)\b", finding.quote, re.I,
+            ):
+                continue
             req = agreed
             change = ScopeChange(
                 project_id=project.id, response_id=response.id,

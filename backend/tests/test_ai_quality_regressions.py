@@ -1,5 +1,5 @@
 from app.services import ai, rules
-from app.services.extraction import analyze, merge
+from app.services.extraction import analyze, validate_model_findings
 from app.services.input_guard import mask_directives
 from app.services.questions import generate
 
@@ -30,7 +30,11 @@ def test_ai_receives_masked_source(monkeypatch):
 
 def test_reviewed_unclear_statements_follow_each_client_message(client, monkeypatch):
     monkeypatch.setattr(ai, "is_configured", lambda: True)
-    monkeypatch.setattr(ai, "extract_requirements", lambda source, **kwargs: [])
+    monkeypatch.setattr(ai, "extract_requirements", lambda source, **kwargs: [
+        dict(title=label, field=field, category="unclear", quote=label, value=label)
+        for label, field in (("ASAP", "deadline"), ("modern", "design_direction"), ("soon", "deadline"))
+        if label in source
+    ])
     monkeypatch.setattr(ai, "review_questions", lambda *args, **kwargs: {"reviews": [], "added_questions": []})
     expected = {
         "ASAP": "The clothing store needs an exact launch date for the seasonal sale.",
@@ -71,7 +75,9 @@ def test_reviewed_unclear_statements_follow_each_client_message(client, monkeypa
 
 def test_unclear_review_outage_does_not_mark_templates_as_verified(monkeypatch):
     monkeypatch.setattr(ai, "is_configured", lambda: True)
-    monkeypatch.setattr(ai, "extract_requirements", lambda source: [])
+    monkeypatch.setattr(ai, "extract_requirements", lambda source: [
+        dict(title="Launch deadline", field="deadline", category="unclear", quote="ASAP", value="ASAP"),
+    ])
 
     def unavailable(*args):
         raise ai.AIUnavailable("timeout")
@@ -106,39 +112,41 @@ def test_deadline_conflict_has_no_agreed_date():
 
 def test_ai_cannot_override_conflicting_budget():
     source = 'Budget INR 40,000. Budget INR 80,000.'
-    ex, _ = merge(source, rules.extract(source), [dict(
+    ex, _ = validate_model_findings(source, [dict(
         title='Approved budget', field='budget', category='confirmed', value='INR 80,000', quote='Budget INR 80,000.')])
     assert all(f.category != 'confirmed' for f in ex.findings if f.field == 'budget')
 
 
 def test_feature_alias_and_overlapping_fact_are_not_new_scope():
     source = 'Build a portfolio with patient booking. Budget INR 40,000.'
-    ex, diag = merge(source, rules.extract(source), [
-        dict(title='Photographer portfolio',field='feature',category='confirmed',quote='portfolio'),
+    ex, diag = validate_model_findings(source, [
+        dict(title='Portfolio',field='feature',category='confirmed',quote='portfolio'),
         dict(title='Patient booking',field='feature',category='confirmed',quote='patient booking'),
+        dict(title='Booking system',field='feature',category='confirmed',quote='patient booking'),
         dict(title='Approved budget',field='budget',category='confirmed',quote='Budget INR 40,000.'),
+        dict(title='Maximum budget',field='budget',category='confirmed',quote='Budget INR 40,000.'),
     ])
-    assert diag['ai_duplicate'] == 3
+    assert diag['ai_duplicate'] == 2
     assert len([f for f in ex.findings if f.field == 'budget']) == 1
 
 
 def test_distinct_features_can_share_a_quote():
     source = 'Build video lessons and quizzes.'
-    ex, diag = merge(source, rules.extract(source), [
+    ex, diag = validate_model_findings(source, [
         dict(title=t, field='feature',category='confirmed',quote=source) for t in ['Video lessons','Quizzes']])
     assert diag['ai_accepted'] == 2
 
 
 def test_distinct_account_operations_are_not_collapsed():
     source = 'User accounts and user account deletion are required.'
-    ex, diag = merge(source, rules.extract(source), [dict(
+    ex, diag = validate_model_findings(source, [dict(
         title='User account deletion',field='feature',category='confirmed',quote='user account deletion')])
     assert diag['ai_accepted'] == 1
 
 
 def test_filled_fact_removes_missing_placeholder():
     source = 'Build a five-page portfolio.'
-    ex, _ = merge(source, rules.extract(source), [dict(
+    ex, _ = validate_model_findings(source, [dict(
         title='Five pages',field='page_count',category='confirmed',value='5',quote='five-page')])
     assert not any(f.field == 'page_count' and f.category == 'missing' for f in ex.findings)
 
@@ -154,7 +162,7 @@ def test_reanalysis_clears_previous_client_budget_when_conflicting(client):
 
 def test_model_cannot_confirm_vague_evidence():
     source='Make it modern and professional.'
-    ex, _=merge(source,rules.extract(source),[
+    ex, _=validate_model_findings(source, [
         dict(title='Professional Appearance',field='design_direction',category='confirmed',quote='professional'),
         dict(title='Design Direction',field='design_direction',category='confirmed',quote='modern'),
     ])
@@ -164,14 +172,14 @@ def test_model_cannot_confirm_vague_evidence():
 
 def test_integration_alias_does_not_duplicate_excluded_login():
     source='No Google login.'
-    ex,_=merge(source,rules.extract(source),[dict(
+    ex,_=validate_model_findings(source, [dict(
         title='Google Login',field='integrations',category='excluded',quote=source)])
     assert len([f for f in ex.findings if f.category=='excluded']) == 1
 
 
 def test_website_payment_is_not_a_chosen_gateway():
     source='Customers pay on the website.'
-    ex,_=merge(source,rules.extract(source),[dict(
+    ex,_=validate_model_findings(source, [dict(
         title='Website Payment',field='payment_gateway',category='confirmed',quote='pay on the website')])
     assert any(f.title=='Online payments' and f.category=='confirmed' for f in ex.findings)
     assert [f.category for f in ex.findings if f.field=='payment_gateway'] == ['missing']
@@ -202,9 +210,11 @@ def test_unrelated_approximation_does_not_make_budget_uncertain():
 
 def test_catalog_browsing_and_shopping_basket_aliases_deduplicated():
     source='Customers browse a product catalog and put products in a basket.'
-    ex,diag=merge(source,rules.extract(source),[
+    ex,diag=validate_model_findings(source, [
         dict(title='Product Catalog Browsing',field='feature',category='confirmed',quote='browse a product catalog'),
+        dict(title='Product Catalogue',field='feature',category='confirmed',quote='browse a product catalog'),
         dict(title='Shopping Basket',field='feature',category='confirmed',quote='put products in a basket'),
+        dict(title='Checkout flow',field='feature',category='confirmed',quote='put products in a basket'),
     ])
     assert diag['ai_duplicate']==2
     assert len([f for f in ex.findings if f.field=='feature' and f.category=='confirmed'])==2
@@ -212,7 +222,7 @@ def test_catalog_browsing_and_shopping_basket_aliases_deduplicated():
 
 def test_website_payment_feature_also_requires_gateway_question():
     source='Customers pay on the website.'
-    ex,_=merge(source,rules.extract(source),[dict(
+    ex,_=validate_model_findings(source, [dict(
         title='Website Payment',field='feature',category='confirmed',quote='pay on the website')])
     assert any(f.title=='Online payments' for f in ex.findings)
     assert [f.category for f in ex.findings if f.field=='payment_gateway'] == ['missing']
@@ -220,7 +230,7 @@ def test_website_payment_feature_also_requires_gateway_question():
 
 def test_unsupported_ai_claim_is_rejected_even_with_valid_substring_quote():
     source = 'Build a website for my bakery.'
-    ex, diag = merge(source, rules.extract(source), [
+    ex, diag = validate_model_findings(source, [
         dict(title='Facial recognition', field='feature', category='confirmed', quote='Build a website for my bakery.')
     ])
     assert diag['ai_rejected_quote'] == 1

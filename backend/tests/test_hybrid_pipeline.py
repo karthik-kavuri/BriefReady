@@ -1,4 +1,4 @@
-"""Regression tests for the unified hybrid analysis, merge-once/price-once, and question review pipeline."""
+"""Regression tests for AI-led analysis, pricing, and question review."""
 from __future__ import annotations
 
 from app.services import ai, extraction, questions, rules
@@ -9,7 +9,7 @@ BAKERY_PROMPT = (
 )
 
 
-def test_bakery_prompt_rules_and_hybrid_merge(client, monkeypatch):
+def test_bakery_prompt_ai_analysis(client, monkeypatch):
     # Simulate AI returning "Bakery website" + confirmed items + conditional checkout
     monkeypatch.setattr(ai, "is_configured", lambda: True)
     monkeypatch.setattr(
@@ -21,8 +21,15 @@ def test_bakery_prompt_rules_and_hybrid_merge(client, monkeypatch):
             {"title": "Contact form", "field": "feature", "category": "confirmed", "quote": "contact form"},
             {"title": "Mobile support", "field": "feature", "category": "confirmed", "quote": "mobile support"},
             {"title": "Checkout flow", "field": "feature", "category": "confirmed", "quote": "online checkout"},
+            {"title": "Page count", "field": "page_count", "value": "4", "quote": "4-page bakery website"},
+            {"title": "Content ownership", "field": "content_ownership", "value": "We will provide the photos", "quote": "We will provide the photos."},
+            {"title": "Budget", "field": "budget", "value": "₹40,000", "quote": "Our budget is ₹40,000."},
+        ] if text == BAKERY_PROMPT else [
+            {"title": "Budget", "field": "budget", "value": "₹35,000", "quote": "Our budget is now ₹35,000."},
+            {"title": "Checkout flow", "field": "feature", "quote": "Include online checkout."},
         ],
     )
+    monkeypatch.setattr(ai, "review_unclear_requirements", lambda *args: [])
     monkeypatch.setattr(ai, "review_questions", lambda cands, text, context="": [
         {"id": c["id"], "decision": "keep", "priority": c["default_priority"], "reason": "Valid open gap."}
         for c in cands

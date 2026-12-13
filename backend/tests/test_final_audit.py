@@ -1,11 +1,11 @@
 """Regressions discovered in the final independent audit. No live provider calls."""
-from app.services.extraction import merge
+from app.services.extraction import validate_model_findings
 from app.services import rules
 
 
 def test_full_sentence_quote_does_not_hide_negation():
     source = 'Do not include online payments.'
-    result, _ = merge(source, rules.extract(source), [dict(
+    result, _ = validate_model_findings(source, [dict(
         title='Online payments', field='feature', category='confirmed', quote=source)])
     assert not any(f.category == 'confirmed' and f.field == 'feature' for f in result.findings)
 

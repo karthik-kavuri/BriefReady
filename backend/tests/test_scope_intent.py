@@ -148,6 +148,8 @@ def test_ai_cannot_promote_excluded_items_or_settle_ambiguous_disagreement(clien
                     for c in candidates],
     })
     monkeypatch.setattr(ai, "extract_requirements", lambda *args, **kwargs: [
+        {"title": "Website", "field": "feature", "quote": "Build a website"},
+        {"title": "Online payments", "field": "feature", "quote": "with online payments"},
         {"title": "Razorpay", "field": "payment_gateway", "value": "Razorpay", "quote": "Razorpay", "intent": "include"},
         {"title": "Admin dashboard", "field": "feature", "quote": "admin dashboard", "intent": "include"},
     ])
@@ -171,3 +173,95 @@ def test_shared_trailing_exclusion_does_not_reach_other_clauses():
     categories = {f.title: f.category for f in rules.extract(text).findings}
     assert categories["Razorpay"] == categories["Admin dashboard"] == "excluded"
     assert categories["Contact form"] == categories["Live chat"] == "confirmed"
+
+
+def test_separately_named_websites_bill_once_each_and_share_payment_exclusion(client):
+    project = create(client, "Build two separate websites: one for a bakery with a menu, and another for a gym "
+                     "with a class schedule. The combined budget is ₹60,000. Neither site needs payments.")
+    assert {row["name"] for row in project["pricing"] if row["included"]} == {"Bakery website", "Gym website"}
+    assert {row["text"] for row in project["deliverables"] if row["origin"] == "confirmed"} == {
+        "Bakery website", "Gym website",
+    }
+    excluded, = active(project, "excluded")
+    assert excluded["title"] == "Online payments"
+    assert excluded["quote"] == "Neither site needs payments."
+
+
+def test_reanalysis_clears_legacy_collective_website_estimate(client):
+    from app.db import SessionLocal
+    from app.models import Deliverable, PricingFeature
+
+    project = create(client, "Build two separate websites: one for a bakery and another for a gym. Neither site needs payments.")
+    saved = approve(client, project)
+    with SessionLocal() as db:
+        db.add(Deliverable(project_id=project["id"], text="Neither website", origin="confirmed"))
+        db.add(PricingFeature(project_id=project["id"], name="Neither website", price_paise=1_200_000))
+        db.commit()
+
+    res = client.post(f"/api/projects/{project['id']}/reanalyze")
+    assert res.status_code == 200
+    current = res.json()
+    assert {row["name"] for row in current["pricing"] if row["included"]} == {"Bakery website", "Gym website"}
+    assert all(row["text"] != "Neither website" for row in current["deliverables"])
+    assert_snapshot(current, saved)
+
+
+def test_document_exclusion_closes_question_without_removing_applications(client):
+    project = create(client, "Build a school admissions website. Parents need to submit applications. "
+                     "The school will provide all content. We haven’t decided whether parents should upload "
+                     "documents. The budget is ₹45,000.")
+    question, = [q for q in project["questions"] if "upload" in q["text"].lower()]
+    assert question["status"] == "open"
+    current = reply(client, project, "No document uploads in this version. Collect only the parent "
+                    "name and contact details. The school supplies all the content.")
+    upload = next(q for q in current["questions"] if q["id"] == question["id"])
+    assert upload["status"] == "answered"
+    assert upload["answer_quote"] == "No document uploads in this version."
+    assert "Document upload" in {r["title"] for r in active(current, "excluded")}
+    assert "Document upload" not in {r["title"] for r in active(current, "unclear")}
+    assert all("upload" not in row["name"].lower() for row in current["pricing"] if row["included"])
+    assert "Application submission" in {r["title"] for r in active(current, "confirmed")}
+
+
+def test_document_exclusion_retires_equivalent_ai_label(client, monkeypatch):
+    from app.services import ai
+
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "extract_requirements", lambda source, **kwargs: [{
+        "field": "scope_detail", "title": "Document upload capability", "value": "Undecided",
+        "category": "unclear", "quote": "We haven’t decided whether parents should upload documents.",
+        "intent": "unclear",
+    }] if not source.startswith("No document") else [{
+        "field": "feature", "title": "Document upload exclusion", "category": "excluded",
+        "quote": "No document uploads in this version.", "intent": "exclude",
+    }])
+    monkeypatch.setattr(ai, "review_unclear_requirements", lambda *args: [])
+    monkeypatch.setattr(ai, "review_questions", lambda *args, **kwargs: {"reviews": []})
+    project = create(client, "Build a school admissions website. Parents need to submit applications. "
+                     "We haven’t decided whether parents should upload documents.")
+    assert any("Document upload" in r["title"] for r in active(project, "unclear"))
+    question, = [q for q in project["questions"] if "upload" in q["text"].lower()]
+    current = reply(client, project, "No document uploads in this version.")
+    assert not any("upload" in r["title"].lower() for r in active(current, "unclear"))
+    assert "Document upload" in {r["title"] for r in active(current, "excluded")}
+    assert next(q for q in current["questions"] if q["id"] == question["id"])["status"] == "answered"
+
+
+def test_structured_cash_on_delivery_closes_both_payment_question_types(client):
+    project = create(client, "Build an e-commerce store. Customers can browse products and place orders. "
+                     "Do not include online payments right now. The maximum budget is ₹40,000.")
+    payment, = [q for q in project["questions"] if q["field"] == "order_payment_method"]
+    added = client.post(f"/api/projects/{project['id']}/questions", json={
+        "text": "How should customers complete their orders (e.g., Cash on Delivery or bank transfer)?",
+        "field": "order_flow",
+        "priority": 4,
+    })
+    assert added.status_code == 201
+    current = reply(client, project, CLOTHING_REPLY)
+    answers = {q["id"]: q for q in current["questions"] if q["status"] == "answered"}
+    assert answers[payment["id"]]["answer"] == "Cash on delivery"
+    assert answers[added.json()["id"]]["answer"] == "Cash on delivery"
+    assert len(active(current, "confirmed", "order_payment_method")) == 1
+    assert not active(current, "confirmed", "payment_gateway")
+    assert current["budget_paise"] == 4_000_000
+    assert current["brief"]["sections"]["budget_conflict"]["proposed"] == "INR 35,000"

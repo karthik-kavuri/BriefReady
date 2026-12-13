@@ -56,7 +56,7 @@ _PHASE = re.compile(
 _FUTURE_PHASE = re.compile(r"\b(?:next|future|later|phase\s+(?:[2-9]\d*|1\d+|two|three|four|ii|iii|iv)\b)", re.I)
 _CONDITION_TAIL = re.compile(r"\b(?:(?:only\s+)?if|unless|provided(?:\s+that)?|assuming|subject to|depending on)\b", re.I)
 _HISTORY = re.compile(
-    r"\b(?:(?:have|has|had|we['’]ve|i['’]ve)\s+(?:previously\s+)?used|used\s+to\s+use|previously|in the past)\b",
+    r"\b(?:(?:we|they|i|have|has|had|we['’]ve|i['’]ve)\s+(?:previously\s+)?used|used\s+to\s+use|previously|in the past)\b",
     re.I,
 )
 
@@ -112,6 +112,7 @@ def scope_intent(text: str, start: int, end: int, *, provider: bool = False) -> 
         or re.search(r"^\s*not\s+(?!only\b)", before, re.I)
         or NEGATION.search(before)
         or BARE_NO.search(before)
+        or re.search(r"\b(?:should|must|will)\s+(?:have|use|take|accept|support)\s+no\s+$", before, re.I)
         or re.search(r"\b(?:out of (?:scope|(?:this|the current|the first|the next) (?:phase|release)|phase\s+\w+)|out|off the table)\s*[.!?]*\s*$", after, re.I)
     )
     replace = re.search(r"\b(?:replace|swap)\b.+?\b(?:with|for)\s+", before, re.I)
@@ -176,11 +177,11 @@ def is_trivial(quote: str) -> bool:
     return bool(STOP_FRAGMENT.match(q))
 
 
-def validate_quote(source: str, quote: str, start: int | None = None) -> QuoteCheck:
+def validate_quote(source: str, quote: str, start: int | None = None, *, allow_short: bool = False) -> QuoteCheck:
     """Return the authoritative span for a quote, or a rejection reason."""
     if not quote or not quote.strip():
         return QuoteCheck(False, -1, -1, "empty quote")
-    if is_trivial(quote):
+    if is_trivial(quote) and not allow_short:
         return QuoteCheck(False, -1, -1, "quote is too generic to be evidence")
 
     # 1. Trust the offsets only if they still match exactly.
@@ -272,7 +273,10 @@ def classify_modifier(text: str, start: int, end: int) -> str:
                 after, re.I):
         return "negated"
 
-    if CONDITIONAL.search(clause) or CONDITION_IF.search(clause) or re.search(r"\b(?:not (?:yet )?(?:decided|ready|prepared|sure)|undecided|unprepared)\b", clause, re.I):
+    if CONDITIONAL.search(clause) or CONDITION_IF.search(clause) or re.search(
+        r"\b(?:(?:not (?:yet )?|(?:haven|hasn|hadn)['’]t (?:yet )?)(?:decided|ready|prepared|sure)|undecided|unprepared)\b",
+        clause, re.I,
+    ):
         return "conditional"
     if UNCERTAIN.search(clause):
         return "uncertain"
@@ -296,6 +300,10 @@ _SYNONYM_GROUPS: list[set[str]] = [
     {"signup", "register", "registration"},
     {"admin", "administrator", "backoffice"},
     {"booking", "reservation", "appointment"},
+    {"submit", "submission", "submitted", "submitting"},
+    {"place", "placement", "placed", "placing"},
+    {"publish", "publishes", "publication", "published"},
+    {"display", "displays", "show", "shows", "showing"},
     {"notification", "alert"}, {"tracking", "track"},
     {"photo", "picture", "image"}, {"supply", "provide", "send"},
     {"description", "copy", "text"}, {"host", "hosting"},
@@ -341,7 +349,7 @@ def supports_claim(title: str, field: str, value: str, quote: str) -> bool:
     # generic word ("website") or a related capability ("store" -> "checkout").
     generic = {"website", "web", "online", "requested", "integration", "implementation",
                "user", "customer", "client", "builder", "project", "development", "build",
-               "capability", "requirements", "requirement", "approved", "shopping"}
+               "capability", "requirements", "requirement", "approved", "shopping", "field", "supporting"}
     core = c_tokens - generic
     if field != "feature":
         # Value is the factual payload. Titles are often descriptive labels.
@@ -352,6 +360,8 @@ def supports_claim(title: str, field: str, value: str, quote: str) -> bool:
 
     def supported(token: str) -> bool:
         if token in q_tokens:
+            return True
+        if len(token) > 4 and token.endswith("s") and not token.endswith("ss") and token[:-1] in q_tokens:
             return True
         if any(token in group and q_tokens & group for group in _SYNONYM_GROUPS):
             return True

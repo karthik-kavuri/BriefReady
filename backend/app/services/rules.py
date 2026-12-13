@@ -26,6 +26,8 @@ FEATURES: list[tuple[str, str, str]] = [
     ("E-commerce store", r"\b(e-?commerce|online store|webshop|online shop|online selling|sell (?:products?|online))\b", "feature"),
     ("Product catalogue", r"\b(catalogue|catalog|product (?:listing|list|page)s?|product display|browse products)\b", "feature"),
     ("Order placement", r"\b(place orders?|order placement|online ordering)\b", "feature"),
+    ("Application submission", r"\b(submit(?:ting)?\s+(?:[\w-]+\s+){0,3}applications?|application submission)\b", "feature"),
+    ("Document upload", r"\b(document uploads?|upload(?:ing)?\s+(?:(?:the|their|supporting)\s+)*documents?)\b", "feature"),
     ("Order confirmation page", r"\border confirmation page\b", "feature"),
     ("Checkout flow", r"\b(checkout|shopping cart|cart|basket)\b", "feature"),
     ("Search", r"\b(search (?:bar|function|feature|box)|site search|searchable)\b", "feature"),
@@ -80,6 +82,13 @@ PAYMENT_PROVIDERS = [
     ("Cashfree", r"\bcashfree\b"),
 ]
 HOST_PLATFORM = re.compile(r"\b(?:vercel|netlify|railway|digitalocean|aws|cloudflare|render\.com)\b", re.I)
+ORDER_PAYMENT_METHODS = (
+    ("Cash on delivery", re.compile(
+        r"\bcash on delivery\b|\bcash\b[^.!?\n]*\b(?:courier|delivery|arrives?|delivered)\b"
+        r"|\b(?:courier|delivery)\b[^.!?\n]*\bcash\b", re.I,
+    )),
+    ("Pay in person", re.compile(r"\b(?:pay\w* in person|in-person payments?)\b", re.I)),
+)
 
 MISSING_LIBRARY: dict[str, tuple[str, int, str]] = {
     # field: (question, priority, why it matters)
@@ -236,6 +245,19 @@ _GENERIC_SITE_MODS = {
     "second", "separate", "another", "additional", "extra", "other",
 }
 _SEPARATE_SITE_HINTS = re.compile(r"\b(second|separate|another|additional|two|2)\b", re.I)
+COLLECTIVE_SITE_REFERENCE = re.compile(r"\b(?:neither|both|either|each)\s+(?:web\s*)?sites?\b", re.I)
+_COLLECTIVE_NO_PAYMENTS = re.compile(
+    r"\bneither\s+(?:web\s*)?sites?\s+(?:needs?|requires?|uses?|takes?|accepts?|supports?)\s+(?:online\s+)?payments?\b",
+    re.I,
+)
+_NAMED_SITE_PAIR = re.compile(
+    r"\b(?:two|2)\s+(?:separate\s+)?(?:web\s*)?sites?\s*[:,]\s*"
+    r"(?P<first>one\s+for\s+(?:an?\s+|the\s+)?(?P<first_name>[\w-]+(?: [\w-]+){0,3}?))"
+    r"(?=\s+(?:with|that|and|for)\b|[,;])[^.!?\n]*?"
+    r"(?P<second>another\s+for\s+(?:an?\s+|the\s+)?(?P<second_name>[\w-]+(?: [\w-]+){0,3}?))"
+    r"(?=\s+(?:with|that|and|for)\b|[,.!?;]|$)",
+    re.I,
+)
 
 
 def _website_label(text: str, start: int, end: int) -> tuple[str, int, str]:
@@ -274,6 +296,7 @@ def extract(text: str) -> Extraction:
     text = mask_directives(text)
     ex = Extraction()
     seen: dict[str, Finding] = {}
+    site_pair = _NAMED_SITE_PAIR.search(text)
 
     # ---- features -----------------------------------------------------
     for canonical, pattern, fld in FEATURES:
@@ -292,6 +315,10 @@ def extract(text: str) -> Extraction:
             seen_key = canonical_name
 
             if canonical_name == "Website":
+                lead = text[max(0, m.start() - 16):m.start()]
+                if (re.search(r"\b(?:neither|both|either|each)\s*$", lead, re.I)
+                        or (site_pair and site_pair.start() <= m.start() < site_pair.end())):
+                    continue
                 # If an overlapping E-commerce store / Landing page / Portfolio / SaaS platform
                 # already covers this span, don't emit a duplicate generic Website.
                 if any(
@@ -380,6 +407,32 @@ def extract(text: str) -> Extraction:
                 canonical_key=ckey,
                 intent=intent,
             )
+
+    if site_pair:
+        for group in ("first", "second"):
+            start, end = site_pair.span(group)
+            intent = scope_intent(text, *site_pair.span(f"{group}_name"))
+            name = site_pair.group(f"{group}_name").capitalize() + " website"
+            seen[name] = Finding(
+                "feature", name, "Requested", intent.category,
+                text[start:end], start, end, intent=intent,
+                explanation="The request identifies this website separately.",
+                canonical_key=f"feature:website:{name.lower().replace(' ', '_')}",
+            )
+        ex.has_website = any(seen[name].category == "confirmed" for name in seen
+                             if seen[name].canonical_key.startswith("feature:website"))
+
+    no_payments = _COLLECTIVE_NO_PAYMENTS.search(text)
+    if no_payments and "Online payments" not in seen:
+        left, right = _sentence_bounds(text, *no_payments.span())
+        quote = text[left:right].lstrip()
+        start = right - len(quote)
+        seen["Online payments"] = Finding(
+            "feature", "Online payments", "Excluded for both websites", "excluded",
+            quote, start, right, intent=ScopeIntent("exclude", quote, start, right),
+            explanation="The client excludes payments for both websites.",
+            canonical_key="feature:online_payments",
+        )
 
     if "Admin dashboard" not in seen:
         for match in re.finditer(r"\b(?:keep|leave|remove|drop|exclude|defer)\s+(?:the\s+)?(dashboard)\b", text, re.I):
@@ -607,13 +660,17 @@ def extract(text: str) -> Extraction:
             )
     seen.update({f"payment_gateway:{f.value.lower()}": f for f in providers})
 
-    for payment in re.finditer(r"\b(?:cash on delivery|pay (?:in )?cash (?:on|at) delivery)\b", text, re.I):
-        intent = scope_intent(text, *payment.span())
-        if intent.action == "include":
-            seen["order_payment_method"] = Finding(
-                "order_payment_method", "Order payment method", "Cash on delivery", "confirmed",
-                intent.quote, intent.start, intent.end, intent=intent,
-            )
+    for method, pattern in ORDER_PAYMENT_METHODS:
+        for payment in pattern.finditer(text):
+            start = payment.start()
+            intent = scope_intent(text, start, start + len(payment[0].split()[0]))
+            if intent.action == "include":
+                seen["order_payment_method"] = Finding(
+                    "order_payment_method", "Order payment method", method, "confirmed",
+                    intent.quote, intent.start, intent.end, intent=intent,
+                )
+                break
+        if "order_payment_method" in seen:
             break
 
     # ---- responsibilities ---------------------------------------------

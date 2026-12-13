@@ -1,4 +1,4 @@
-"""Hybrid extraction: deterministic rules + LLM, merged conservatively."""
+"""Validate AI interpretations and fall back to deterministic extraction on unavailability."""
 from __future__ import annotations
 
 import logging
@@ -20,7 +20,7 @@ VALID_FIELDS = {
     "content_ownership", "acceptance_criteria", "definition_of_done", "design_direction",
     "performance_target", "security_requirements", "integrations", "admin_scope",
     "mobile_platform", "maintenance", "other",
-    "order_payment_method",
+    "order_payment_method", "scope_detail",
 }
 
 
@@ -47,10 +47,12 @@ def _feature_key(title: str) -> str:
         match = re.search(pattern, title, re.I)
         if match:
             rest = set(_norm(title[:match.start()] + " " + title[match.end():]).split())
-            descriptors = {"patient", "table", "clinic", "photographer", "restaurant", "product",
-                           "online", "client", "later", "no", "system", "website", "app", "portal",
-                           "store", "flow", "feature", "processing", "integration", "functionality",
-                           "required", "support", "modern", "a", "an", "with", "without", "not", "needed", "shopping", "browsing"}
+            descriptors = {"parent", "student", "patient", "table", "clinic", "photographer", "restaurant", "product",
+                           "online", "client", "later", "no", "system", "appointment", "booking",
+                           "website", "app", "portal",
+                           "store", "flow", "feature", "processing", "integration", "functionality", "capability",
+                           "required", "support", "supporting", "exclusion", "modern", "a", "an", "with", "without", "not",
+                           "needed", "shopping", "browsing"}
             if rest <= descriptors:
                 return _norm(canonical)
     words = [w[:-1] if w.endswith("s") and not w.endswith("ss") else w
@@ -67,243 +69,255 @@ def canonical_key_for(field: str, title: str) -> str:
     return f"feature:{re.sub(r'[^a-z0-9]+', '_', key).strip('_')}"
 
 
-def _duplicate(existing: Finding, title: str, field: str, category: str,
-               start: int, end: int, quote: str) -> bool:
-    if existing.category == "missing":
-        return False
-    if existing.field == field and existing.title.startswith("Conflicting"):
-        return True
-    if existing.category != category:
-        return False
-    if field == "feature" and existing.field == "feature":
-        return _feature_key(existing.title) == _feature_key(title)
-    if existing.field != field:
-        return False
-    if _norm(existing.title) == _norm(title):
-        return True
-    overlap = min(existing.end, end) > max(existing.start, start)
-    if field in SINGLE_FACTS and overlap:
-        return True
-    if existing.title.startswith("Vague term:") and overlap:
-        return _norm(existing.value) in _norm(title + " " + quote)
-    return False
+def _focus(field: str, title: str, value: str, quote: str) -> tuple[int, int]:
+    if field == "payment_gateway":
+        label = re.search(r"\b" + re.escape(value) + r"\b", quote, re.I) if value else None
+        if label:
+            return label.span()
+    if field == "order_payment_method":
+        cash = re.search(r"\bcash\b|\bpay\w* in person\b", quote, re.I)
+        if cash:
+            return cash.span()
+    canonical = _feature_key(title)
+    for name, pattern, _ in rules.FEATURES:
+        if _norm(name) == canonical:
+            match = re.search(pattern, quote, re.I)
+            if match:
+                return match.span()
+    for word in re.findall(r"[a-zA-Z]{4,}", title):
+        match = re.search(r"\b" + re.escape(word) + r"\b", quote, re.I)
+        if match:
+            return match.span()
+    return 0, len(quote)
 
 
-def merge(source: str, rule_extraction: Extraction, ai_items: list[dict]) -> tuple[Extraction, dict]:
-    """Add AI findings that survive evidence and semantic validation."""
+_HISTORY = re.compile(r"\b(?:(?:we|they|i)\s+(?:(?:have |had )?used|had|worked with)|on our old|previously|in the past)\b", re.I)
+_EXCLUSION = re.compile(
+    r"\b(?:no|neither|without|skip|exclude|omit|remove|drop|not needed|leave .+ out|keep .+ out|instead of)\b", re.I,
+)
+_DEFER = re.compile(r"\b(?:phase [2-9]|later|future|can wait|postpone|defer|after launch)\b", re.I)
+_UNCERTAIN = re.compile(r"\b(?:around|approximately|roughly|about|could|might|maybe|undecided|asap|soon|quickly)\b", re.I)
+_SCOPE_FIELDS = {"feature", "payment_gateway", "order_payment_method", "scope_detail"}
+
+
+def _money(quote: str) -> set[int]:
+    return {
+        rules._money_to_paise(match[1], match[2])
+        for pattern in (rules.BUDGET_CURRENCY_RE, rules.BUDGET_RE)
+        for match in pattern.finditer(quote)
+    } - {0}
+
+
+def _validate_finding(source: str, item: AIItem) -> Finding | None:
+    title, value = item.title.strip(), item.value.strip()
+    field = item.field.lower().strip()
+    if field not in VALID_FIELDS:
+        return None
+    vague = (field in {"deadline", "design_direction", "performance_target", "security_requirements", "acceptance_criteria"}
+             and any(re.fullmatch(pattern, item.quote, re.I) for _, pattern, _ in rules.VAGUE))
+    check = validate_quote(source, item.quote, allow_short=vague)
+    if not title or not check.ok:
+        return None
+    if vague and not re.search(r"\b" + re.escape(item.quote) + r"\b", source):
+        return None
+    quote = source[check.start:check.end]
+    label = title + " " + value
+    grounded_title = title
+    provider = next((name for name, pattern in rules.PAYMENT_PROVIDERS
+                     if re.search(pattern, label, re.I) and re.search(pattern, quote, re.I)), None)
+    if provider and (field == "payment_gateway" or value.lower() == provider.lower()
+                     or re.search(r"\b(?:gateway|integration|provider|payment processor)\b", title, re.I)):
+        field, title, value = "payment_gateway", provider, provider
+    website_payment = not provider and bool(re.search(
+        r"\bonline payments?\b|\bpay\b.*\b(?:on (?:the |our )?website|online)\b", quote, re.I,
+    )) and bool(re.search(r"\bpay(?:ment)?s?\b", title, re.I))
+    if website_payment and (field == "payment_gateway" or not re.search(r"\b(?:and|or)\b", title, re.I)):
+        field, title = "feature", "Online payments"
+    if field == "payment_gateway" and not provider and not re.search(r"\b(?:payments?|gateway|checkout)\b", quote, re.I):
+        return None
+    payment_method = next((name for name, pattern in rules.ORDER_PAYMENT_METHODS if pattern.search(quote)
+                           and (field == "order_payment_method" or pattern.search(label))), None)
+    if payment_method:
+        field, title, value = "order_payment_method", "Order payment method", payment_method
+    if field == "admin_scope" and _norm(title) in {"admin dashboard", "admin panel"}:
+        field = "feature"
+    if field in {"feature", "scope_detail"}:
+        canonical = _feature_key(title)
+        title = next((name for name, _, _ in rules.FEATURES if _norm(name) == canonical and name != "Website"), title)
+        if field == "feature" and _is_website_title(title) and (
+            rules.COLLECTIVE_SITE_REFERENCE.fullmatch(title) or rules.COLLECTIVE_SITE_REFERENCE.match(quote)
+        ):
+            return None
+
+    amounts = _money(quote) if field == "budget" else set()
+    grounded_detail = field == "scope_detail" and value and supports_claim(title, field, value, quote)
+    if grounded_detail and not supports_claim(title, "feature", "", quote):
+        title = "Scope detail"
+    if field == "budget":
+        if not amounts:
+            return None
+        title = "Client budget"
+    elif not (website_payment or vague or payment_method or grounded_detail
+              or supports_claim(grounded_title, field, "" if field in _SCOPE_FIELDS and field != "payment_gateway"
+                                else value, quote)
+              or (field == "feature" and any(
+                  _norm(name) == _norm(title) and re.search(pattern, quote, re.I)
+                  for name, pattern, _ in rules.FEATURES
+              ))):
+        return None
+
+    start, end = _focus(field, title, value, quote)
+    intent = None
+    action = item.intent or {"confirmed": "include", "excluded": "exclude", "unclear": "unclear"}[item.category]
+    local = scope_intent(source, check.start + start, check.start + end, provider=field == "payment_gateway")
+    category = item.category
+    if field in _SCOPE_FIELDS:
+        if field == "payment_gateway" and local.action == "background":
+            return None
+        if field in {"feature", "scope_detail"} and _HISTORY.search(quote) and not re.search(
+            r"\b(?:build|add|create|replace|migrate|redesign|retain|reuse)\b", quote, re.I
+        ):
+            return None
+        if local.action in {"conditional", "defer", "unclear"} and action in {"include", "replace"}:
+            action = local.action
+        if (field == "feature" and title == "Online payments" and (action == "exclude" or local.action == "exclude")
+                and re.search(r"\b(?:instead of|replace|switch)\b", quote, re.I) and not _EXCLUSION.search(
+                    re.sub(r"\binstead of\b", "", quote, flags=re.I))):
+            return None
+        if local.action == "exclude":
+            action = "exclude"
+        if action == "exclude" and local.action != "exclude" and not _EXCLUSION.search(quote):
+            action = "unclear"
+        phase = item.phase if item.phase and item.phase in quote else local.phase
+        condition = item.condition if item.condition and item.condition in quote else local.condition
+        if action == "defer" and not (phase or _DEFER.search(quote)):
+            action = "unclear"
+        if action == "conditional" and not (condition or local.action == "conditional"):
+            action = "unclear"
+        # Local evidence can extend a short provider quote with a trailing exclusion.
+        if (action != "include" or field == "payment_gateway") and action == local.action and local.start <= check.start and local.end >= check.end:
+            quote, check.start, check.end = local.quote, local.start, local.end
+        intent = ScopeIntent(action, quote, check.start, check.end, phase, condition)
+        category = intent.category
+    elif category == "confirmed" and (
+        vague or classify_modifier(source, check.start + start, check.start + end) != "plain"
+        or (field in {"budget", "deadline"} and _UNCERTAIN.search(quote))
+    ):
+        category = "unclear"
+
+    if field == "budget":
+        category = "unclear" if len(amounts) > 1 else category
+        value = rules._fmt_inr(next(iter(amounts))) if len(amounts) == 1 else "Needs confirmation"
+    elif field == "scope_detail" or not value:
+        value = quote
+    elif field == "content_ownership" and _norm(value) != _norm(quote):
+        value = quote
+
+    explanation = item.explanation.strip()
+    if intent and category == "unclear" and (intent.phase or intent.condition):
+        explanation = rules.describe_intent(title, intent)
+    return Finding(field, title, value[:300], category, quote, check.start, check.end,
+                   explanation=explanation[:400], origin="llm",
+                   priority=4 if field == "feature" and category == "unclear" else 3,
+                   canonical_key=canonical_key_for(field, title), intent=intent)
+
+
+def _populate_facts(ex: Extraction) -> None:
+    confirmed = [f for f in ex.findings if f.category == "confirmed"]
+    features = {f.title for f in confirmed if f.field == "feature"}
+    ex.has_payments = "Online payments" in features
+    ex.has_admin = "Admin dashboard" in features
+    ex.has_ecommerce = "E-commerce store" in features
+    ex.has_website = ex.has_ecommerce or any(_is_website_title(title) for title in features)
+    ex.has_mobile = bool(features & {"Mobile support", "Mobile app"})
+    for field in ("budget", "payment_gateway", "deadline", "page_count"):
+        matches = [f for f in confirmed if f.field == field]
+        if len({_norm(f.value) for f in matches}) > 1:
+            for finding in matches:
+                finding.category = "unclear"
+                finding.explanation = "The client gave conflicting values. Confirm which one applies."
+            continue
+        if not matches or any(f.field == field and f.category == "unclear" for f in ex.findings):
+            continue
+        finding = matches[0]
+        if field == "budget":
+            ex.budget_paise, = _money(finding.quote)
+            ex.budget_quote = finding.quote
+        elif field == "payment_gateway":
+            ex.payment_provider, ex.payment_quote = finding.value, finding.quote
+        elif field == "deadline":
+            ex.deadline_text, ex.deadline_quote = finding.value, finding.quote
+        elif number := re.search(r"\b\d+\b", finding.value):
+            ex.page_count = int(number[0])
+
+    required = {
+        "budget": "Client budget", "deadline": "Delivery deadline", "hosting": "Hosting and domain",
+        "content_ownership": "Content ownership", "acceptance_criteria": "Acceptance criteria",
+        "definition_of_done": "Definition of done",
+    }
+    if ex.has_website:
+        required["page_count"] = "Page count"
+    if ex.has_payments:
+        required["payment_gateway"] = "Payment provider"
+    if ex.has_admin:
+        required["admin_scope"] = "Admin dashboard scope"
+    if ex.has_mobile:
+        required["mobile_platform"] = "Mobile support scope"
+    fields = {f.field for f in ex.findings}
+    ex.findings.extend(rules._missing(field, title, "The client did not specify this decision.")
+                       for field, title in required.items() if field not in fields)
+    order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}
+    ex.findings.sort(key=lambda f: (order[f.category], f.title))
+
+
+def validate_model_findings(source: str, ai_items: list[dict]) -> tuple[Extraction, dict]:
+    """Build the workspace interpretation from evidence-backed model findings."""
+    extraction = Extraction()
     stats = {"ai_returned": len(ai_items), "ai_accepted": 0, "ai_rejected_quote": 0,
              "ai_downgraded": 0, "ai_duplicate": 0}
-
-    for item in ai_items:
+    indexed = {}
+    for raw in ai_items:
         try:
-            item = AIItem.model_validate(item).model_dump()
+            item = AIItem.model_validate(raw)
         except ValidationError:
             stats["ai_rejected_quote"] += 1
             continue
-        title = str(item.get("title", "")).strip()
-        quote = str(item.get("quote", "")).strip()
-        category = str(item.get("category", "")).strip().lower()
-        field = str(item.get("field", "other")).strip().lower()
-        model_action = item.get("intent")
-        if field in {"feature", "payment_gateway", "order_payment_method"}:
-            if model_action == "exclude":
-                category = "excluded"
-            elif model_action in {"defer", "conditional", "unclear"}:
-                category = "unclear"
-        if not title or category not in SEVERITY:
-            continue
-        if field not in VALID_FIELDS:
-            field = "feature"
-        if len(title) > 70:
-            title = title[:67] + "..."
-
-        # 1. Evidence gate: the quote must exist in the source.
-        check = validate_quote(source, quote)
-        if not check.ok:
+        finding = _validate_finding(source, item)
+        if not finding:
             stats["ai_rejected_quote"] += 1
-            log.info("rejected AI quote: %s", check.reason)
             continue
-
-        # Store the source's exact characters after tolerant matching.
-        quote = source[check.start:check.end]
-
-        # A canonical duplicate adds no claim; retain the already verified finding.
-        if any(_duplicate(f, title, field, category, check.start, check.end, quote)
-               for f in rule_extraction.findings):
+        key = (finding.field, _feature_key(finding.title) if finding.field == "feature" else _norm(finding.title))
+        if finding.field in SINGLE_FACTS or finding.field == "scope_detail":
+            key += (_norm(finding.value),)
+        previous = indexed.get(key)
+        if previous:
             stats["ai_duplicate"] += 1
-            continue
-
-        # 1b. Semantic relevance gate: reject quotes that do not support the claim.
-        if not supports_claim(title, field, str(item.get("value", "")), quote):
-            stats["ai_rejected_quote"] += 1
-            log.info("rejected AI item without semantic support: %s", title)
-            continue
-
-        # 2. Semantic gate: negation and conditionals outrank the model's label.
-        focus_start, focus_end = check.start, check.end
-        if field == "payment_gateway" and item.get("value"):
-            provider = re.search(r"\b" + re.escape(str(item["value"]).strip()) + r"\b", quote, re.I)
-            if provider:
-                focus_start, focus_end = check.start + provider.start(), check.start + provider.end()
-        if field == "feature":
-            for _, pattern, _ in rules.FEATURES:
-                if re.search(pattern, title, re.I):
-                    focus = re.search(pattern, quote, re.I)
-                    if focus:
-                        focus_start, focus_end = check.start + focus.start(), check.start + focus.end()
-                        break
-            if (focus_start, focus_end) == (check.start, check.end):
-                words = re.findall(r"[a-zA-Z]{4,}", title)
-                for word in words:
-                    focus = re.search(r"\b" + re.escape(word) + r"\b", quote, re.I)
-                    if focus:
-                        focus_start, focus_end = check.start + focus.start(), check.start + focus.end()
-                        break
-        modifier = classify_modifier(source, focus_start, focus_end)
-        if modifier == "negated" and category != "excluded":
-            category = "excluded"
-            stats["ai_downgraded"] += 1
-        elif modifier in {"conditional", "uncertain"} and category == "confirmed":
-            category = "unclear"
-            stats["ai_downgraded"] += 1
-
-        # Provider labels must describe an actual gateway, not the act of paying.
-        if field in {"feature", "integrations"} and re.search(
-                r"(?:online|website|on-site)\s+payments?|payments?.*(?:online|website)", title, re.I):
-            field, title = "feature", "Online payments"
-        known_provider = any(re.search(pattern, title + " " + str(item.get("value", "")), re.I)
-                             for _, pattern in rules.PAYMENT_PROVIDERS)
-        if re.search(r"\bcash on delivery\b", title + " " + str(item.get("value", "")), re.I):
-            # The deterministic rule retains the payment method as a fact, not a priced feature.
-            continue
-        if known_provider or (title == "Online payments" and not re.search(r"\b(?:on[- ]site|online|website|upi|payment gateway)\b", quote, re.I)):
-            # Named gateways have already been assessed separately from the payment capability.
-            stats["ai_duplicate"] += 1
-            continue
-        if field == "payment_gateway" and re.search(
-                r"\b(?:pay|payment)\w*.*\b(?:on the website|online)\b", quote, re.I):
-            field, title = "feature", "Online payments"
-        canonical_title = _feature_key(title)
-        known_features = {_norm(name) for name, _, _ in rules.FEATURES}
-        if field != "feature" and canonical_title in known_features:
-            field = "feature"
-        # A plain model label cannot promote the same evidence already known
-        # to be vague, conditional, or approximate.
-        if category == "confirmed" and any(
-                f.field == field and f.category == "unclear" and f.quote
-                and (check.start <= f.start and check.end >= f.end
-                     or f.start <= check.start and f.end >= check.end)
-                for f in rule_extraction.findings):
-            category = "unclear"
-            stats["ai_downgraded"] += 1
-        if field == "feature":
-            canonical = _feature_key(title)
-            for name, _, _ in rules.FEATURES:
-                if _norm(name) == canonical:
-                    title = name
-                    break
-
-        intent = None
-        if field in {"feature", "payment_gateway", "order_payment_method"}:
-            intent = scope_intent(source, focus_start, focus_end, provider=field == "payment_gateway")
-            if intent.action == "background":
-                continue
-            model_nonbinding = model_action in {"exclude", "defer", "conditional", "unclear"}
-            if intent.action == "include" and model_nonbinding:
-                intent = ScopeIntent("unclear", intent.quote, intent.start, intent.end, intent.phase, intent.condition)
-                for existing in rule_extraction.findings:
-                    if existing.field == field and existing.category == "confirmed" and existing.intent and (
-                        existing.intent.start == intent.start and _feature_key(existing.title) == _feature_key(title)
-                    ):
-                        existing.category, existing.intent = "unclear", intent
-                        existing.explanation = rules.describe_intent(existing.title, intent)
-                        existing.quote, existing.start, existing.end = intent.quote, intent.start, intent.end
-            if intent.category != "confirmed":
-                category = intent.category
-            elif category == "excluded" or (category == "unclear" and model_action is not None):
-                intent = ScopeIntent("unclear", intent.quote, intent.start, intent.end, intent.phase, intent.condition)
-                category = "unclear"
-            if category != "confirmed" or field == "payment_gateway":
-                quote = intent.quote
-                check.start, check.end = intent.start, intent.end
-
-        ckey = canonical_key_for(field, title)
-        if ckey == "feature:website":
-            merged_site = False
-            for existing in rule_extraction.findings:
-                if existing.category == "missing" or not existing.canonical_key.startswith("feature:website"):
+            if previous.category != finding.category:
+                if {previous.category, finding.category} == {"confirmed", "excluded"}:
+                    finding.category = "unclear"
+                    finding.intent = ScopeIntent("unclear", finding.quote, finding.start, finding.end)
+                    finding.explanation = "The evidence points to different scope decisions. Confirm before pricing."
+                elif previous.category != "confirmed":
                     continue
-                overlap = min(existing.end, check.end) > max(existing.start, check.start)
-                same_site_mention = overlap or (
-                    existing.title.lower() == "website" or title.lower() == "website"
-                )
-                if same_site_mention and existing.category == category:
-                    if existing.title.lower() == "website" and title.lower() != "website":
-                        existing.title = title[:80]
-                        existing.quote = quote
-                        existing.start = check.start
-                        existing.end = check.end
-                    stats["ai_duplicate"] += 1
-                    merged_site = True
-                    break
-            if merged_site:
+            else:
                 continue
-            if any(f.canonical_key.startswith("feature:website") for f in rule_extraction.findings):
-                slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
-                ckey = f"feature:website:{slug}"
-
-        if field in {"budget", "page_count", "deadline"} and any(
-            f.field == field and f.category != "missing" for f in rule_extraction.findings
-        ):
-            stats["ai_duplicate"] += 1
-            continue
-
-        if any(_duplicate(f, title, field, category, check.start, check.end, quote)
-               for f in rule_extraction.findings):
-            stats["ai_duplicate"] += 1
-            continue
-        rule_extraction.findings = [f for f in rule_extraction.findings
-                                   if not (f.field == field and f.category == "missing")]
-
-        finding = Finding(
-            field=field,
-            title=title[:80],
-            value=str(item.get("value", "") or (quote if field != "feature" else ""))[:300],
-            category=category,
-            quote=quote,
-            start=check.start,
-            end=check.end,
-            explanation=str(item.get("explanation", "") or "Identified by the language model and verified against the request.")[:400],
-            confidence=0.72,
-            origin="llm",
-            canonical_key=ckey,
-            intent=intent,
-        )
-        rule_extraction.findings.append(finding)
-        stats["ai_accepted"] += 1
-
-    confirmed_features = {f.title for f in rule_extraction.findings if f.field == "feature" and f.category == "confirmed"}
-    rule_extraction.has_payments = "Online payments" in confirmed_features
-    rule_extraction.has_admin = "Admin dashboard" in confirmed_features
-    confirmed_providers = [f for f in rule_extraction.findings if f.field == "payment_gateway" and f.category == "confirmed"]
-    if len(confirmed_providers) == 1:
-        rule_extraction.payment_provider = confirmed_providers[0].value
-        rule_extraction.payment_quote = confirmed_providers[0].quote
-    else:
-        rule_extraction.payment_provider = rule_extraction.payment_quote = ""
-        for finding in confirmed_providers:
+        indexed[key] = finding
+        if item.category == "confirmed" and finding.category != "confirmed":
+            stats["ai_downgraded"] += 1
+    extraction.findings = list(indexed.values())
+    budget_quotes = [f for f in extraction.findings if f.field == "budget"]
+    explicit_amounts = {
+        rules._money_to_paise(match[1], match[2])
+        for match in rules.BUDGET_RE.finditer(source)
+        if re.match(r"budget\b", match[0], re.I)
+    }
+    if budget_quotes and len(explicit_amounts) > 1:
+        for finding in budget_quotes:
             finding.category = "unclear"
-            finding.intent = ScopeIntent("unclear", finding.quote, finding.start, finding.end)
-            finding.explanation = "More than one provider was named. Confirm which provider to use."
-    for required, enabled in [("payment_gateway", rule_extraction.has_payments),
-                              ("admin_scope", rule_extraction.has_admin)]:
-        if enabled and not any(f.field == required for f in rule_extraction.findings):
-            rule_extraction.findings.append(rules._missing(required,
-                "Payment provider" if required == "payment_gateway" else "Admin dashboard scope",
-                "The feature is requested but its details are not specified."))
-    order = {"confirmed": 0, "unclear": 1, "excluded": 2, "missing": 3}
-    rule_extraction.findings.sort(key=lambda f: (order.get(f.category, 9), -f.confidence, f.title))
-    return rule_extraction, stats
+            finding.explanation = "The request states multiple budgets. Confirm which one applies."
+    stats["ai_accepted"] = len(extraction.findings)
+    _populate_facts(extraction)
+    return extraction, stats
 
 
 def verify_unclear(extraction: Extraction, source: str, context: str = "") -> dict:
@@ -334,6 +348,8 @@ def verify_unclear(extraction: Extraction, source: str, context: str = "") -> di
         if len(votes) != 1:
             continue
         finding = candidates[index]
+        if finding.intent and (finding.intent.phase or finding.intent.condition):
+            continue
         if votes[0].get("approved") is False:
             finding.origin = REJECTED_UNCLEAR
             continue
@@ -359,21 +375,19 @@ def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extrac
         "ai_downgraded": 0, "ai_duplicate": 0,
     }}
     source = mask_directives(source)
-    extraction = rules.extract(source)
-
     if not use_ai:
         diag["ai_status"] = "off"
-        return extraction, diag
+        return rules.extract(source), diag
     if not ai.is_configured():
         diag["ai_status"] = "not_configured"
         diag["ai_detail"] = "AI is disabled or the selected provider key is not configured, so the deterministic engine produced this analysis."
-        return extraction, diag
+        return rules.extract(source), diag
 
     try:
         items = ai.extract_requirements(source, context=context) if context else ai.extract_requirements(source)
-        extraction, stats = merge(source, extraction, items)
+        extraction, stats = validate_model_findings(source, items)
         diag.update(stats)
-        diag["engine"] = "hybrid"
+        diag["engine"] = "ai"
         diag["model"] = ai.model_name()
         diag["ai_status"] = "ok"
         diag["unclear_review"] = verify_unclear(extraction, source, context)
@@ -382,9 +396,9 @@ def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extrac
         diag["ai_status"] = "failed"
         diag["ai_detail"] = str(exc)
         log.warning("AI unavailable: %s", exc)
-        return extraction, diag
+        return rules.extract(source), diag
     except Exception as exc:  # noqa: BLE001 - never break the request path
         diag["ai_status"] = "failed"
         diag["ai_detail"] = "AI analysis failed unexpectedly."
         log.exception("AI analysis failed: %s", exc)
-        return extraction, diag
+        return rules.extract(source), diag
