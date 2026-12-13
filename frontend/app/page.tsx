@@ -20,7 +20,6 @@ import type { ProjectSummary } from "@/lib/types";
 import { compactInr, timeAgo } from "@/lib/utils";
 import { Badge, Button, Skeleton } from "@/components/ui/primitives";
 import { PasteBox } from "@/components/paste-box";
-import { useToast } from "@/components/ui/toast";
 import { CountUp } from "@/components/workspace-charts";
 
 const ClarityRing = dynamic(
@@ -33,7 +32,6 @@ const ClarityRing = dynamic(
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { push } = useToast();
   const [projects, setProjects] = React.useState<ProjectSummary[] | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -50,13 +48,6 @@ export default function DashboardPage() {
     setError(null);
     try {
       const p = await api.createProject({ request_text: text });
-      if (p.diagnostic?.ai_status === "failed")
-        push({
-          title: "Basic review completed",
-          description:
-            "Check the findings before sharing. Some details may need a closer look.",
-          tone: "info",
-        });
       router.push(`/projects/${p.id}?tab=request`);
     } catch (e) {
       setError(

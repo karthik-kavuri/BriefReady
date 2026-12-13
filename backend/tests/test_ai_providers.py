@@ -11,6 +11,7 @@ from app.services.extraction import analyze
 def adaption(monkeypatch):
     monkeypatch.setattr(settings, 'ai_provider', 'adaption')
     monkeypatch.setattr(settings, 'adaption_api_key', 'test-secret')
+    monkeypatch.setattr(settings, 'adaption_fallback_model', '')
     monkeypatch.setattr(settings, 'ai_enabled', True)
     original_client = httpx.Client
     requests = []
@@ -136,3 +137,36 @@ def test_timeout_falls_back_once_without_leaking_credentials(adaption, monkeypat
     assert diag['engine']=='rules' and diag['ai_status']=='failed'
     assert 'ReadTimeout' in diag['ai_detail'] and 'test-secret' not in diag['ai_detail']
     assert len(requests)==1
+
+
+def test_gemma_fallback_is_logged_and_reported_for_extraction_and_review(adaption, monkeypatch, caplog):
+    _, _ = adaption
+    monkeypatch.setattr(settings, "adaption_model", "glm-5.3-flash")
+    monkeypatch.setattr(settings, "adaption_fallback_model", "gemma-4-26b-a4b-it")
+    original_client = httpx.Client
+    models = []
+
+    def respond(request):
+        model = json.loads(request.content)["model"]
+        models.append(model)
+        if model == "glm-5.3-flash":
+            raise httpx.ReadTimeout("slow primary")
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "content": json.dumps({"requirements": [], "reviews": []}),
+        }}]})
+
+    monkeypatch.setattr(ai.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(respond), **kwargs,
+    ))
+    with caplog.at_level("WARNING"):
+        _, diagnostic = analyze("Build a portfolio website.")
+        with ai.track_ai_telemetry() as q_telemetry:
+            ai.review_questions([{"id": "1", "text": "Who supplies photos?"}], "Build a portfolio website.")
+
+    assert diagnostic["model"] == "gemma-4-26b-a4b-it"
+    assert diagnostic["stage_models"] == {"extraction": "gemma-4-26b-a4b-it"}
+    assert len(diagnostic["fallback_events"]) == 1
+    assert q_telemetry["stage_models"] == {"question_review": "gemma-4-26b-a4b-it"}
+    assert len(q_telemetry["fallback_events"]) == 1
+    assert models == ["glm-5.3-flash", "gemma-4-26b-a4b-it", "glm-5.3-flash", "gemma-4-26b-a4b-it"]
+    assert "AI fallback triggered" in caplog.text

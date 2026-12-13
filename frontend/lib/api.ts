@@ -1,5 +1,4 @@
 import type {
-  Diagnostic,
   OptimizeResult,
   Project,
   ProjectSummary,
@@ -74,13 +73,13 @@ export const api = {
     client_name?: string;
     request_text?: string;
   }) =>
-    request<Project & { diagnostic?: Diagnostic }>("/api/projects", {
+    request<Project>("/api/projects", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
   createSample: () =>
-    request<Project & { diagnostic?: Diagnostic }>("/api/projects/sample", {
+    request<Project>("/api/projects/sample", {
       method: "POST",
     }),
 
@@ -101,7 +100,7 @@ export const api = {
     request<void>(`/api/projects/${id}`, { method: "DELETE" }),
 
   analyzeRequest: (id: string, text: string) =>
-    request<Project & { diagnostic?: Diagnostic }>(
+    request<Project>(
       `/api/projects/${id}/request`,
       {
         method: "POST",
@@ -115,7 +114,7 @@ export const api = {
     }),
 
   reanalyze: (id: string) =>
-    request<Project & { diagnostic?: Diagnostic }>(
+    request<Project>(
       `/api/projects/${id}/reanalyze`,
       { method: "POST" },
     ),
@@ -150,8 +149,6 @@ export const api = {
       conflicts: { field: string }[];
       scope_changes: { feature: string; type: string }[];
       new_questions: string[];
-      engine: string;
-      ai_status: string;
       project: Project;
     }>(`/api/projects/${projectId}/responses`, {
       method: "POST",

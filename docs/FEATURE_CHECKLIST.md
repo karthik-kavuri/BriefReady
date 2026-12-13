@@ -1,9 +1,12 @@
 # Final feature checklist
 
-11 December 2026. Test evidence and limits: [Evaluation](EVALUATION.md).
+13 December 2026. Test evidence and limits: [Evaluation](EVALUATION.md).
+Agentic traceability: [Unified agentic engine](AGENTIC_ENGINE.md).
 
 | Area | Status | Verified behavior |
 | --- | --- | --- |
+| Unified agentic engine | Implemented | One orchestrator, feature-prompt registry, concurrent/grouped agents, validated plans applied by `workspace.py`; no separate agent UI |
+| Request intake | Implemented | Separate serial GenAI intake pipeline runs before the parallel orchestrator stages; AI is the primary classifier when configured, deterministic rules apply only when it is absent, and greetings or topics with no analysable work return 422 before a brief exists |
 | No-login core workflow | Implemented | Paste, genuine analysis, original text, immediate editable brief |
 | Editable example | Implemented | Homepage sample fills input; user can edit and run real analysis |
 | Requirement review | Implemented | Confirmed/Unclear/Missing/Excluded, exact quotes, offsets, search/highlighting |
@@ -28,5 +31,5 @@
 | Full extraction F1 | Unverified | No independently annotated complete dataset |
 | Genuine human feedback | Unavailable | Agent testing is not represented as user feedback |
 | Dependency graph | Planned Round 3 | Helper adjusts dependencies after DP; no graph authoring or global constrained optimum claim |
-| Test traceability | Planned Round 3 | Proposed acceptance criteria linked to requirements and tests |
+| Test traceability | Implemented for agentic features | Prompt ID → agent → schema → validator → destination UI, with registry/agent tests; full client requirements-to-tests matrix remains future work |
 | Multi-scenario simulator | Planned Round 3 | Saved alternatives without changing current scope |

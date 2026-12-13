@@ -1,4 +1,29 @@
-# Verification results - 11 December 2026
+# Verification results
+
+## Agentic engine update - 13 December 2026
+
+The development branch `feat/agentic-orchestration` refactors the AI features
+behind one orchestrator and a versioned prompt registry while keeping the Round 2
+UI and deterministic state rules. Current results:
+
+- **237 backend tests passed**, zero failures; TypeScript, ESLint and the
+  optimized Next.js build pass.
+- Request-intake gate verified live with AI as the primary classifier: greetings
+  and topic-only text return 422 before a brief exists, editing to invalid text
+  preserves the previous brief, and genuinely unusual requests are still
+  accepted and analysed.
+- Identical normalized user-visible output on four mocked end-to-end cases
+  against preserved baseline `d5a788b`.
+- **8 model calls versus 10** on those cases (-20%): one fewer analysis call and
+  one fewer reply call.
+- Mocked suite median latency **70.3 ms versus 63.8 ms** (+6.5 ms, local
+  orchestration overhead; no network wait). Live provider latency was not
+  measurable without an API key.
+
+Full feature trace, schemas, destinations, limitations and reproduction commands:
+[Agentic engine verification](AGENTIC_ENGINE.md).
+
+## Round 2 audit - 11 December 2026
 
 Final independent audit baseline f13d6e3; product audit release 0ab5043, followed by
 small scope-label/checklist corrections documented in the final release record.
