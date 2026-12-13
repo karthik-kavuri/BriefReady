@@ -10,11 +10,12 @@ Every project and child resource is authorized against its owning session.
 flowchart LR
   B[Browser: no login] --> N[Next.js on Vercel]
   N -->|same-origin API proxy| F[FastAPI on Railway]
-  F --> R[Deterministic rules]
-  F --> A[Adaption: GLM 5.3 Flash]
+  F --> O[Agent orchestrator + prompt registry]
+  O --> R[Deterministic tools]
+  O --> A[Adaption: GLM 5.3 Flash]
   A --> V[Schema, exact evidence and semantic gates]
   R --> V
-  V --> W[Questions, scope decisions and editable draft]
+  V --> W[Validated plans applied by workspace.py]
   W --> D[(SQLite /data persistent volume)]
   D --> S[Immutable approved snapshots]
 ```
@@ -26,10 +27,42 @@ conditional and uncertainty gates before joining deterministic findings.
 These are bounded safeguards, not a general natural-language entailment proof.
 
 External inference happens before database writes are flushed, avoiding a writer
-lock during model waits. Adaption requests have a 25-second configured timeout,
+lock during model waits. Adaption requests have a 120-second configured timeout,
 low reasoning, structured JSON, an 8,192-token ceiling and no automatic billable retry.
 Errors disclose rules fallback. API keys remain server-side. Account credit balance
 was not available through the audited product API.
+
+## Agentic orchestration
+
+One `AgentOrchestrator` plans the work for each intent, builds a session-scoped
+`AgentContext`, runs independent agents concurrently and dependent agents in
+sequence, and records validated plans in `OrchestratorState`. Request analysis
+starts with a separate serial pipeline: `app/agents/intake_pipeline.py` owns a
+dedicated GenAI intake call and returns an accept/reject verdict before the
+orchestrator starts. When a provider is configured, the model is the primary
+classifier for every request; deterministic rules are the primary path only when
+AI is absent. A provider failure falls back to those deterministic rules, so a
+plausible request is not turned away. Rejections stop the chain; accepted text
+then enters the orchestrator's parallel stages. The feature prompt
+registry (`app/agents/prompts.py`) is the only source of model-facing system
+instructions; `system_prompt_for(feature_key)` is used by every provider call.
+The feature graph (`app/agents/graph.py`) records dependencies and execution
+modes (independent, grouped, reuse).
+
+Agents do not write project rows. `workspace.py` remains the single state writer:
+it applies validated findings, question updates, conflicts, scope proposals,
+pricing plans, deliverables and brief sections using the existing deterministic
+rules. Excluded, conditional and pending items never become confirmed
+requirements, deliverables or costs. Scope changes require an individual
+decision; approved versions and manual edits are never overwritten. A failed
+model call falls back to deterministic output and only a generic review warning
+is surfaced.
+
+The run history (`agent_runs`, `agent_steps`) is internal for tests and
+operations. No agent-run, SSE, job or diagnostic endpoint is exposed, and the
+frontend remains the Round 2 tabbed workspace. See
+[agentic verification](AGENTIC_ENGINE.md) for the feature-by-feature trace and
+old-vs-new measurements.
 
 ## Database schema
 
@@ -46,11 +79,14 @@ was not available through the audited product API.
 | pricing_features | Integer paise estimates, essential/optional, priority and inclusion |
 | brief_versions | Draft sections, manual edit flags, immutable approval metadata |
 | deliverables | Checklist text, confirmed/proposed origin and delivery completion |
+| analysis_jobs | Background analysis request, status and result reference |
+| agent_runs / agent_steps | Orchestrator run summary and per-agent trace for tests and operations |
 
 Foreign keys cascade on project deletion. SQLite WAL and a five-second busy timeout
-are configured. Additive migrations `0001_initial` and `0002_response_evidence`
-retain existing records. Approved versions serialize scope, deliverables, budget
-and approval details; later responses modify only the working state.
+are configured. Additive migrations `0001_initial`, `0002_response_evidence`,
+`0003_analysis_jobs` and `0004_agent_runs` retain existing records. Approved
+versions serialize scope, deliverables, budget and approval details; later
+responses modify only the working state.
 
 ## Optimizer
 

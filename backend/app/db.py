@@ -21,7 +21,7 @@ def _make_engine():
     connect_args = {}
     if url.startswith("sqlite"):
         # Required for FastAPI's threadpool.
-        connect_args = {"check_same_thread": False}
+        connect_args = {"check_same_thread": False, "timeout": 15}
         if url.startswith("sqlite:///") and not url.endswith(":memory:"):
             path = Path(url.replace("sqlite:///", "")).expanduser()
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,7 +33,7 @@ def _make_engine():
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA foreign_keys=ON")
             cur.execute("PRAGMA journal_mode=WAL")
-            cur.execute("PRAGMA busy_timeout=5000")
+            cur.execute("PRAGMA busy_timeout=15000")
             cur.close()
 
     return engine

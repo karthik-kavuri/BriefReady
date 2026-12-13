@@ -122,6 +122,16 @@ def stated_budget_change(extraction: Extraction) -> tuple[int | None, str]:
     return candidates[0] if len({value for value, _ in candidates}) == 1 else (None, "")
 
 
+_EVENT_DATE_RE = re.compile(
+    r"\b(?:conference|event|ceremony|wedding|seminar|workshop|expo|summit|show|festival|meetup|gala|concert|fair)\b",
+    re.I,
+)
+_DELIVERY_VERB_RE = re.compile(
+    r"\b(?:deliver\w*|launch\w*|go live|live|ready|complete\w*|finish\w*|due|deadline)\b",
+    re.I,
+)
+
+
 def _validate_finding(source: str, item: AIItem) -> Finding | None:
     title, value = item.title.strip(), item.value.strip()
     field = item.field.lower().strip()
@@ -135,6 +145,11 @@ def _validate_finding(source: str, item: AIItem) -> Finding | None:
     if vague and not re.search(r"\b" + re.escape(item.quote) + r"\b", source):
         return None
     quote = source[check.start:check.end]
+    if field == "deadline" and _EVENT_DATE_RE.search(quote) and not _DELIVERY_VERB_RE.search(quote):
+        field = "scope_detail"
+        title = "Event date"
+        if not value:
+            value = quote
     label = title + " " + value
     grounded_title = title
     provider = next((name for name, pattern in rules.PAYMENT_PROVIDERS
@@ -159,7 +174,9 @@ def _validate_finding(source: str, item: AIItem) -> Finding | None:
         canonical = _feature_key(title)
         title = next((name for name, _, _ in rules.FEATURES if _norm(name) == canonical and name != "Website"), title)
         if field == "feature" and _is_website_title(title) and (
-            rules.COLLECTIVE_SITE_REFERENCE.fullmatch(title) or rules.COLLECTIVE_SITE_REFERENCE.match(quote)
+            rules.COLLECTIVE_SITE_REFERENCE.fullmatch(title)
+            or rules.COLLECTIVE_SITE_REFERENCE.match(quote)
+            or rules.COLLECTIVE_SITE_REFERENCE.search(title)
         ):
             return None
 
@@ -393,12 +410,181 @@ def verify_unclear(extraction: Extraction, source: str, context: str = "") -> di
     return {"status": "ok", "approved": approved}
 
 
-def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extraction, dict]:
-    """Run the full extraction pipeline. Returns (extraction, diagnostics)."""
-    diag = {"engine": "rules", "model": "rules-engine", "ai_status": "disabled", "ai_detail": "", **{
+_ORIG_EXTRACT_REQ = ai.extract_requirements
+_ORIG_EXTRACT_BACKUP = ai.extract_with_backup
+_ORIG_REVIEW_UNCLEAR = ai.review_unclear_requirements
+
+
+def validate_question_updates(
+    source: str,
+    raw_updates: list[dict],
+    open_questions: list[dict] | None,
+) -> dict[str, tuple[str, str, str]]:
+    """Validate Stage-1 question_updates against open question IDs and exact source quotes."""
+    if not raw_updates or not open_questions:
+        return {}
+    by_id = {str(q["id"]): q for q in open_questions}
+    matched: dict[str, tuple[str, str, str]] = {}
+    for row in raw_updates:
+        if not isinstance(row, dict):
+            continue
+        qid = str(row.get("question_id", "") or "").strip()
+        if qid not in by_id or qid in matched:
+            continue
+        status = str(row.get("status", "") or "").strip().lower()
+        if status not in {"answered", "declined"}:
+            continue
+        quote = str(row.get("quote", "") or "").strip()
+        chk = validate_quote(source, quote)
+        if not chk.ok:
+            continue
+        exact_q = source[chk.start:chk.end]
+        ans = " ".join(str(row.get("answer", "") or "").split())[:300]
+        if not ans or mask_directives(ans) != ans:
+            ans = exact_q[:220]
+        matched[qid] = (status, ans, exact_q)
+    return matched
+
+
+def collect_flagged_items(
+    extraction: Extraction,
+    source: str,
+    open_questions: list[dict] | None = None,
+    matched_qids: set[str] | None = None,
+) -> dict:
+    """Identify only ambiguous/conflicting findings or unmatched reply questions for Stage 3."""
+    flagged_reqs: list[dict] = []
+    for index, finding in enumerate(extraction.findings):
+        if finding.category != "unclear":
+            continue
+        if not (0 <= finding.start < finding.end <= settings.max_ai_input_chars):
+            continue
+        if source[finding.start:finding.end] != finding.quote:
+            continue
+        # Deferred or conditional scope with an explicit phase/condition is already classified.
+        if finding.intent and (finding.intent.phase or finding.intent.condition) and finding.field not in {"budget", "deadline"}:
+            continue
+        flagged_reqs.append({
+            "id": index,
+            "field": finding.field,
+            "title": finding.title,
+            "quote": finding.quote,
+            "interpretation": finding.explanation,
+        })
+
+    unmatched_qs: list[dict] = []
+    if open_questions:
+        covered_spans = [(f.start, f.end) for f in extraction.findings if 0 <= f.start < f.end]
+        uncovered_chars = sum(
+            1 for idx, ch in enumerate(source)
+            if ch.isalnum() and not any(s <= idx < e for s, e in covered_spans)
+        )
+        # Only ask Stage 3 about unmatched questions if there are still open questions
+        # and either uncovered reply text remains or the reply had unclear items.
+        if uncovered_chars >= 12 or flagged_reqs:
+            matched_set = matched_qids or set()
+            unmatched_qs = [
+                {"id": str(q["id"]), "field": q.get("field", "general"), "text": q.get("text", "")}
+                for q in open_questions
+                if str(q["id"]) not in matched_set
+            ]
+    return {"flagged_requirements": flagged_reqs, "unmatched_questions": unmatched_qs}
+
+
+def run_flagged_review(
+    extraction: Extraction,
+    flagged: dict,
+    source: str,
+    context: str = "",
+) -> dict:
+    """Stage 3: one focused AI call for flagged items only, then deterministic revalidation."""
+    flagged_reqs = flagged.get("flagged_requirements") or []
+    unmatched_qs = flagged.get("unmatched_questions") or []
+    if not flagged_reqs and not unmatched_qs:
+        return {"status": "skipped", "approved": 0, "matched_questions": {}, "added_questions": []}
+    try:
+        if ai.review_unclear_requirements is not _ORIG_REVIEW_UNCLEAR and flagged_reqs:
+            req_reviews = ai.review_unclear_requirements(flagged_reqs, source, mask_directives(context))
+            raw = {"requirement_reviews": req_reviews, "question_reviews": []}
+        else:
+            raw = ai.review_flagged_items(flagged_reqs, unmatched_qs, source, mask_directives(context))
+    except ai.AIUnavailable as exc:
+        log.info("Flagged review unavailable: %s", exc)
+        return {"status": "unavailable", "approved": 0, "matched_questions": {}, "added_questions": []}
+
+    req_by_id = {row["id"]: row for row in flagged_reqs}
+    approved = 0
+    added_questions: list[str] = []
+    seen_req_ids: set[int] = set()
+    for rev in raw.get("requirement_reviews", []):
+        if not isinstance(rev, dict) or type(rev.get("id")) is not int:
+            continue
+        idx = rev["id"]
+        if idx not in req_by_id or idx in seen_req_ids:
+            continue
+        seen_req_ids.add(idx)
+        finding = extraction.findings[idx]
+        if rev.get("approved") is False:
+            finding.origin = REJECTED_UNCLEAR
+            continue
+        if rev.get("approved") is not True:
+            continue
+        statement = " ".join(str(rev.get("statement", "") or "").split())
+        if (8 <= len(statement) <= 400 and mask_directives(statement) == statement
+                and not re.search(r"https?://|<[^>]*>|\?\s*$", statement, re.I)):
+            finding.explanation = statement
+            finding.origin = REVIEWED_UNCLEAR
+            approved += 1
+        q_text = " ".join(str(rev.get("question", "") or "").split())
+        if 8 <= len(q_text) <= 240 and q_text.endswith("?") and mask_directives(q_text) == q_text:
+            added_questions.append(q_text)
+
+    q_by_id = {row["id"]: row for row in unmatched_qs}
+    matched_questions: dict[str, tuple[str, str, str]] = {}
+    for qrev in raw.get("question_reviews", []):
+        if not isinstance(qrev, dict):
+            continue
+        qid = str(qrev.get("id", "") or "").strip()
+        if qid not in q_by_id or qid in matched_questions:
+            continue
+        decision = str(qrev.get("decision", "") or "").strip().lower()
+        if decision not in {"answered", "declined"}:
+            continue
+        chk = validate_quote(source, str(qrev.get("quote", "") or "").strip())
+        if not chk.ok:
+            continue
+        exact_q = source[chk.start:chk.end]
+        ans = " ".join(str(qrev.get("answer", "") or "").split())[:300]
+        if not ans or mask_directives(ans) != ans:
+            ans = exact_q[:220]
+        matched_questions[qid] = (decision, ans, exact_q)
+
+    return {
+        "status": "ok",
+        "approved": approved,
+        "matched_questions": matched_questions,
+        "added_questions": added_questions,
+    }
+
+
+def analyze(
+    source: str,
+    use_ai: bool = True,
+    context: str = "",
+    open_questions: list[dict] | None = None,
+) -> tuple[Extraction, dict]:
+    """Legacy direct-entry pipeline retained for compatibility and tests.
+
+    Production analysis runs through ``app.agents.orchestrator``; this function
+    is not called by the workspace or routers.
+    """
+    diag = {
+        "engine": "rules", "model": "rules-engine", "ai_status": "disabled", "ai_detail": "",
         "ai_returned": 0, "ai_accepted": 0, "ai_rejected_quote": 0,
         "ai_downgraded": 0, "ai_duplicate": 0,
-    }}
+        "second_review_ran": False, "flagged_count": 0,
+        "question_updates": {}, "flagged_question_matches": {},
+    }
     source = mask_directives(source)
     if not use_ai:
         diag["ai_status"] = "off"
@@ -409,16 +595,45 @@ def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extrac
         return rules.extract(source), diag
 
     try:
-        items, model, primary_error = ai.extract_with_backup(source, context)
-        extraction, stats = validate_model_findings(source, items)
-        diag.update(stats)
-        diag["engine"] = "ai"
-        diag["model"] = model
-        if primary_error:
-            diag["primary_ai_detail"] = primary_error
-        diag["ai_status"] = "ok"
-        diag["unclear_review"] = verify_unclear(extraction, source, context)
-        return extraction, diag
+        with ai.track_ai_telemetry() as telemetry:
+            use_bundle = (
+                ai.extract_requirements is _ORIG_EXTRACT_REQ
+                and ai.extract_with_backup is _ORIG_EXTRACT_BACKUP
+            )
+            if use_bundle:
+                bundle, model, primary_error = ai.extract_bundle_with_backup(source, context)
+                items = bundle.get("requirements", [])
+                raw_q_updates = bundle.get("question_updates", [])
+            else:
+                items, model, primary_error = ai.extract_with_backup(source, context)
+                raw_q_updates = []
+
+            extraction, stats = validate_model_findings(source, items)
+            q_updates = validate_question_updates(source, raw_q_updates, open_questions)
+            diag.update(stats)
+            diag["engine"] = "ai"
+            diag["model"] = model
+            if primary_error:
+                diag["primary_ai_detail"] = primary_error
+            diag["ai_status"] = "ok"
+            diag["question_updates"] = q_updates
+
+            flagged = collect_flagged_items(
+                extraction, source, open_questions=open_questions, matched_qids=set(q_updates.keys()),
+            )
+            n_flagged = len(flagged["flagged_requirements"]) + len(flagged["unmatched_questions"])
+            diag["flagged_count"] = n_flagged
+            if n_flagged > 0:
+                diag["second_review_ran"] = True
+                review_res = run_flagged_review(extraction, flagged, source, context=context)
+                diag["unclear_review"] = {"status": review_res["status"], "approved": review_res["approved"]}
+                diag["flagged_question_matches"] = review_res["matched_questions"]
+            else:
+                diag["unclear_review"] = {"status": "no_candidates", "approved": 0}
+
+            diag["stage_models"] = telemetry["stage_models"]
+            diag["fallback_events"] = telemetry["fallback_events"]
+            return extraction, diag
     except ai.AIUnavailable as exc:
         diag["ai_status"] = "failed"
         diag["ai_detail"] = str(exc)

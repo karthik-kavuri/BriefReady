@@ -57,6 +57,7 @@ export function RequestTab({
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(project.request.text);
   const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
@@ -91,6 +92,7 @@ export function RequestTab({
 
   const analyse = async (text: string) => {
     setBusy(true);
+    setError(null);
     try {
       const p = await api.analyzeRequest(project.id, text);
       onChange(p);
@@ -101,9 +103,11 @@ export function RequestTab({
         tone: "success",
       });
     } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      setError(message || "This request could not be analysed.");
       push({
-        title: "Analysis failed",
-        description: e instanceof Error ? e.message : "",
+        title: "Request not analysed",
+        description: message,
         tone: "error",
       });
     } finally {
@@ -113,6 +117,7 @@ export function RequestTab({
 
   const reanalyze = async () => {
     setBusy(true);
+    setError(null);
     try {
       const p = await api.reanalyze(project.id);
       onChange(p);
@@ -122,9 +127,11 @@ export function RequestTab({
         tone: "success",
       });
     } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      setError(message || "This request could not be re-analysed.");
       push({
-        title: "Could not re-analyse",
-        description: e instanceof Error ? e.message : "",
+        title: "Request not re-analysed",
+        description: message,
         tone: "error",
       });
     } finally {
@@ -138,6 +145,7 @@ export function RequestTab({
         <PasteBox
           onSubmit={analyse}
           loading={busy}
+          error={error}
           submitLabel="Analyse request"
           placeholder="Paste the client's message as received. Vague or missing details will be flagged automatically."
         />
@@ -202,6 +210,11 @@ export function RequestTab({
           </Button>
         </Link>
       </div>
+      {error ? (
+        <Alert tone="danger" className="text-sm">
+          {error}
+        </Alert>
+      ) : null}
       <div
         ref={splitRef}
         className="request-split"
@@ -229,6 +242,7 @@ export function RequestTab({
                 size="sm"
                 onClick={() => {
                   setDraft(project.request.text);
+                  setError(null);
                   setEditing((e) => !e);
                 }}
               >
@@ -343,7 +357,7 @@ export function RequestTab({
                 return <CategoryBadge key={c} category={c} count={n} />;
               })}
             </div>
-            {project.analysis_error ? (
+            {project.review_warning ? (
               <Alert tone="warn" className="mt-3">
                 This review may have missed some details. Check the findings or try again.
               </Alert>
@@ -569,7 +583,6 @@ function RequirementCard({
           req.value !== "Requested" ? (
             <span className="text-[13px] text-muted">· {req.value}</span>
           ) : null}
-          {req.origin === "ai_reviewed" ? <Badge tone="info">Verified against request</Badge> : null}
           {req.origin === "manual" ? <Badge>Edited</Badge> : null}
           <span className="mono ml-auto hidden text-[12px] uppercase tracking-wider text-faint sm:inline">
             {req.field.replace(/_/g, " ")}

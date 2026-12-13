@@ -401,7 +401,9 @@ def match_reply_answers(open_questions: list[dict], reply_text: str, context: st
         for q in open_questions
     ]
     try:
-        raw = ai.review_questions(tagged, reply_text, context=context)
+        raw = ai.review_questions(
+            tagged, reply_text, context=context, feature_key="client_response_matching",
+        )
     except Exception:
         return {}
     reviews = raw if isinstance(raw, list) else (raw.get("reviews", []) if isinstance(raw, dict) else [])

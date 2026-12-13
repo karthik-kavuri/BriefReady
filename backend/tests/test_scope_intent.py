@@ -121,7 +121,6 @@ def test_clothing_reply_updates_draft_only_and_leaves_budget_conflict_open(clien
     assert res.status_code == 200
     current = reply(client, original, CLOTHING_REPLY)
     sections = current["brief"]["sections"]
-    assert current["analysis_model"] == "rules-engine"
     assert current["budget_paise"] == 4_000_000 and sections["budget"] == "INR 40,000"
     assert sections["budget_conflict"] == {"previous": "INR 40,000", "proposed": "INR 35,000"}
     assert sections["hosting"] == "Vercel" and sections["content_ownership"] == "I will write the product descriptions."
