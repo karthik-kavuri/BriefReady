@@ -305,7 +305,7 @@ _SYNONYM_GROUPS: list[set[str]] = [
     {"publish", "publishes", "publication", "published"},
     {"display", "displays", "show", "shows", "showing"},
     {"notification", "alert"}, {"tracking", "track"},
-    {"photo", "picture", "image"}, {"supply", "provide", "send"},
+    {"photo", "picture", "image"}, {"supply", "supplies", "supplied", "provide", "provides", "provided", "send"},
     {"description", "copy", "text"}, {"host", "hosting"},
     {"deploy", "deployment"}, {"mobile", "phone", "smartphone"},
     {"search", "searchable", "lookup"}, {"quizzes", "quiz"},
@@ -373,7 +373,7 @@ def supports_claim(title: str, field: str, value: str, quote: str) -> bool:
             return bool(re.search(r"\bnot (?:yet )?decided\b", quote, re.I))
         if token == "payment" and q_tokens & {"stripe", "razorpay", "paypal", "upi"}:
             return True
-        if token in {"ownership", "content"} and q_tokens & {"provide", "supply", "photos", "copy", "descriptions"}:
+        if token in {"ownership", "content"} and q_tokens & {"provide", "supply", "write", "photos", "copy", "descriptions"}:
             return True
         return False
 

@@ -50,13 +50,15 @@ async def value_error_handler(_: Request, exc: ValueError):
 
 @app.get("/api/health")
 def health():
+    configured = ai.is_configured()
     return {
         "status": "ok",
         "environment": settings.environment,
         "revision": settings.app_revision,
-        "ai_configured": ai.is_configured(),
+        "ai_configured": configured,
         "ai_provider": settings.ai_provider,
-        "model": ai.model_name() if ai.is_configured() else "rules-only",
+        "model": ai.model_name() if configured else "rules-only",
+        "review_model": ai.model_name(review=True) if configured else "rules-only",
     }
 
 

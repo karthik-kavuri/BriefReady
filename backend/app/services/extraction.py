@@ -108,6 +108,20 @@ def _money(quote: str) -> set[int]:
     } - {0}
 
 
+def stated_budget_change(extraction: Extraction) -> tuple[int | None, str]:
+    """An explicit ceiling can be reviewed when the model flags a conflict with agreed scope."""
+    candidates = []
+    for finding in extraction.findings:
+        if finding.field != "budget" or finding.origin != "llm" or finding.category != "unclear":
+            continue
+        quote = finding.quote
+        amount = re.search(r"\d[\d,.]*", quote)
+        if (amount and re.search(r"\b(?:maximum budget|budget (?:is|will be)|(?:spend|budget) at most)\b", quote, re.I)
+                and not _UNCERTAIN.search(quote) and scope_intent(quote, *amount.span()).action == "include"):
+            candidates.extend((value, quote) for value in _money(quote))
+    return candidates[0] if len({value for value, _ in candidates}) == 1 else (None, "")
+
+
 def _validate_finding(source: str, item: AIItem) -> Finding | None:
     title, value = item.title.strip(), item.value.strip()
     field = item.field.lower().strip()
@@ -316,6 +330,17 @@ def validate_model_findings(source: str, ai_items: list[dict]) -> tuple[Extracti
             finding.category = "unclear"
             finding.explanation = "The request states multiple budgets. Confirm which one applies."
     stats["ai_accepted"] = len(extraction.findings)
+    exclusion = rules.collective_payment_exclusion(source)
+    if exclusion and not any(
+        f.field == "feature" and f.title == exclusion.title and f.category == "excluded"
+        for f in extraction.findings
+    ):
+        extraction.findings.append(exclusion)
+        for finding in extraction.findings:
+            if finding.field == "feature" and finding.title == exclusion.title and finding.category == "confirmed":
+                finding.category = "unclear"
+                finding.intent = ScopeIntent("unclear", finding.quote, finding.start, finding.end)
+                finding.explanation = "Confirm the payment scope because the request also excludes it for both sites."
     _populate_facts(extraction)
     return extraction, stats
 
@@ -384,11 +409,13 @@ def analyze(source: str, use_ai: bool = True, context: str = "") -> tuple[Extrac
         return rules.extract(source), diag
 
     try:
-        items = ai.extract_requirements(source, context=context) if context else ai.extract_requirements(source)
+        items, model, primary_error = ai.extract_with_backup(source, context)
         extraction, stats = validate_model_findings(source, items)
         diag.update(stats)
         diag["engine"] = "ai"
-        diag["model"] = ai.model_name()
+        diag["model"] = model
+        if primary_error:
+            diag["primary_ai_detail"] = primary_error
         diag["ai_status"] = "ok"
         diag["unclear_review"] = verify_unclear(extraction, source, context)
         return extraction, diag

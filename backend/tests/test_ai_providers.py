@@ -47,6 +47,48 @@ def test_adaption_payload_and_evidence_gate(adaption):
     assert len(requests) == 1
 
 
+def test_adaption_routes_only_reviews_to_configured_review_model(adaption, monkeypatch):
+    connect, requests = adaption
+    monkeypatch.setattr(settings, "adaption_model", "primary-model")
+    monkeypatch.setattr(settings, "adaption_review_model", "review-model")
+    connect({"choices": [{"finish_reason": "stop", "message": {
+        "content": json.dumps({"requirements": [], "reviews": []}),
+    }}]})
+
+    _, diagnostic = analyze("Build a portfolio website.")
+    ai.review_questions([{"id": "1", "text": "Who supplies the photos?"}], "Build a portfolio website.")
+
+    assert diagnostic["model"] == "primary-model"
+    assert [json.loads(request.content)["model"] for request in requests] == ["primary-model", "review-model"]
+
+
+def test_truncated_primary_uses_backup_and_reports_actual_model(adaption, monkeypatch):
+    _, _ = adaption
+    monkeypatch.setattr(settings, "adaption_model", "primary-model")
+    monkeypatch.setattr(settings, "adaption_fallback_model", "backup-model")
+    original_client = httpx.Client
+    models = []
+
+    def respond(request):
+        model = json.loads(request.content)["model"]
+        models.append(model)
+        if model == "primary-model":
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length"}]})
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "content": json.dumps({"requirements": []}),
+        }}]})
+
+    monkeypatch.setattr(ai.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(respond), **kwargs,
+    ))
+    _, diagnostic = analyze("Build a portfolio website.")
+    assert diagnostic["engine"] == "ai"
+    assert diagnostic["model"] == "backup-model"
+    assert "token limit" in diagnostic["primary_ai_detail"]
+    assert models == ["primary-model", "backup-model"]
+    assert ai.model_name() == "primary-model"
+
+
 @pytest.mark.parametrize('status', [401, 402, 429, 500])
 def test_errors_fall_back_without_leaking_key_or_retrying(adaption, status):
     connect, requests = adaption

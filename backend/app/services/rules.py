@@ -247,7 +247,10 @@ _GENERIC_SITE_MODS = {
 _SEPARATE_SITE_HINTS = re.compile(r"\b(second|separate|another|additional|two|2)\b", re.I)
 COLLECTIVE_SITE_REFERENCE = re.compile(r"\b(?:neither|both|either|each)\s+(?:web\s*)?sites?\b", re.I)
 _COLLECTIVE_NO_PAYMENTS = re.compile(
-    r"\bneither\s+(?:web\s*)?sites?\s+(?:needs?|requires?|uses?|takes?|accepts?|supports?)\s+(?:online\s+)?payments?\b",
+    r"(?:^|(?<=[.!?\n;]))\s*(?P<clause>(?:"
+    r"neither\s+(?:web\s*)?sites?\s+(?:needs?|requires?|uses?|takes?|accepts?|supports?)"
+    r"|both\s+(?:web\s*)?sites\s+(?:(?:should|must|will)\s+)?(?:have|need|use|take|accept|support)\s+no"
+    r")\s+(?:online\s+)?(?P<payments>payments?))\b",
     re.I,
 )
 _NAMED_SITE_PAIR = re.compile(
@@ -289,6 +292,23 @@ def _website_label(text: str, start: int, end: int) -> tuple[str, int, str]:
         adj_start = start - len(m_adj.group(0)) if m_adj else start
         return title, adj_start, f"feature:website:{slug}"
     return "Website", start, "feature:website"
+
+
+def collective_payment_exclusion(text: str) -> Finding | None:
+    """Keep a direct exclusion addressed to both sites even if extraction omits it."""
+    match = _COLLECTIVE_NO_PAYMENTS.search(text)
+    if not match:
+        return None
+    start = match.start("clause")
+    intent = scope_intent(text, *match.span("payments"))
+    if intent.action in {"conditional", "defer", "unclear", "background"}:
+        return None
+    quote = text[start:intent.end]
+    return Finding(
+        "feature", "Online payments", "Excluded for both websites", "excluded",
+        quote, start, intent.end, intent=ScopeIntent("exclude", quote, start, intent.end, intent.phase),
+        explanation="The client excludes payments for both websites.", canonical_key="feature:online_payments",
+    )
 
 
 def extract(text: str) -> Extraction:
@@ -422,17 +442,9 @@ def extract(text: str) -> Extraction:
         ex.has_website = any(seen[name].category == "confirmed" for name in seen
                              if seen[name].canonical_key.startswith("feature:website"))
 
-    no_payments = _COLLECTIVE_NO_PAYMENTS.search(text)
+    no_payments = collective_payment_exclusion(text)
     if no_payments and "Online payments" not in seen:
-        left, right = _sentence_bounds(text, *no_payments.span())
-        quote = text[left:right].lstrip()
-        start = right - len(quote)
-        seen["Online payments"] = Finding(
-            "feature", "Online payments", "Excluded for both websites", "excluded",
-            quote, start, right, intent=ScopeIntent("exclude", quote, start, right),
-            explanation="The client excludes payments for both websites.",
-            canonical_key="feature:online_payments",
-        )
+        seen[no_payments.title] = no_payments
 
     if "Admin dashboard" not in seen:
         for match in re.finditer(r"\b(?:keep|leave|remove|drop|exclude|defer)\s+(?:the\s+)?(dashboard)\b", text, re.I):

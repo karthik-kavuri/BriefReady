@@ -564,12 +564,15 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
 
     # ---- 2. detect conflicts with already confirmed facts --------------
     conflicted_fields: set[str] = set()
-    if ex.budget_paise and project.client_budget_paise and project.client_budget_paise != ex.budget_paise:
+    proposed_budget, proposed_quote = ex.budget_paise, ex.budget_quote
+    if not proposed_budget and project.client_budget_paise:
+        proposed_budget, proposed_quote = extraction_service.stated_budget_change(ex)
+    if proposed_budget and project.client_budget_paise and project.client_budget_paise != proposed_budget:
         conflicted_fields.add("budget")
         conflicts.append(_open_conflict(
             db, project, response, "budget",
-            _fmt_inr(project.client_budget_paise), _fmt_inr(ex.budget_paise),
-            _budget_quote(db, project), ex.budget_quote,
+            _fmt_inr(project.client_budget_paise), _fmt_inr(proposed_budget),
+            _budget_quote(db, project), proposed_quote,
         ))
     if provider_pending:
         conflicted_fields.add("payment_gateway")

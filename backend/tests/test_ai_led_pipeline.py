@@ -21,6 +21,19 @@ def test_successful_model_analysis_skips_deterministic_extraction(monkeypatch):
     assert not extraction.has_payments
 
 
+def test_model_omission_does_not_erase_collective_no_payments_clause():
+    source = "Build a bakery website and a gym website. Neither site needs payments."
+    extraction, _ = validate_model_findings(source, [
+        {"title": "Bakery website", "field": "feature", "quote": "Build a bakery website"},
+        {"title": "Gym website", "field": "feature", "quote": "a gym website"},
+    ])
+    excluded, = [f for f in extraction.findings if f.category == "excluded"]
+    assert excluded.title == "Online payments"
+    assert excluded.quote == "Neither site needs payments."
+    assert source[excluded.start:excluded.end] == excluded.quote
+    assert not extraction.has_payments
+
+
 def test_model_labels_keep_named_sites_and_booking_is_priced_once(client, monkeypatch):
     source = 'Build a clinic website with appointment booking. Show the clinic hours.'
     monkeypatch.setattr(ai, 'is_configured', lambda: True)
@@ -67,6 +80,25 @@ def test_coordinated_exclusion_keeps_both_named_items_in_the_brief():
     assert [(f.title, f.category) for f in extraction.findings if f.quote] == [
         ('Checkout and online payments', 'excluded'),
     ]
+
+
+def test_changed_budget_marked_unclear_by_model_still_surfaces_conflict(client, monkeypatch):
+    project = client.post('/api/projects', json={
+        'request_text': 'Build a website. Our maximum budget is ₹38,000.',
+    }).json()
+    reply = 'We can spend at most ₹32,000 for launch.'
+    monkeypatch.setattr(ai, 'is_configured', lambda: True)
+    monkeypatch.setattr(ai, 'extract_requirements', lambda *args, **kwargs: [
+        {'title': 'Launch budget', 'field': 'budget', 'category': 'unclear',
+         'quote': reply, 'value': 'INR 32,000, conflicting with the agreed budget'},
+    ])
+    monkeypatch.setattr(ai, 'review_questions', lambda *args, **kwargs: {'reviews': []})
+    monkeypatch.setattr(ai, 'review_unclear_requirements', lambda *args: [])
+    response = client.post(f"/api/projects/{project['id']}/responses", json={'text': reply})
+    assert response.status_code == 201
+    current = response.json()['project']
+    assert current['budget_paise'] == 3_800_000
+    assert any(row['status'] == 'open' and row['new_value'] == 'INR 32,000' for row in current['conflicts'])
 
 
 def test_ai_cod_evidence_closes_payment_method_alias(client, monkeypatch):

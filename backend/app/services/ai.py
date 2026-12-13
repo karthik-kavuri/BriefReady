@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextvars import ContextVar
 
 import httpx
 
@@ -42,6 +43,8 @@ Rules you must never break:
 9. Maximum 25 items. Prefer quality over quantity. Never invent requirements to look thorough.
 10. Do not repeat the same requirement under different titles. Keep unrelated features separate.
 11. Set value to the explicit value for budgets, deadlines, ownership and other facts.
+    For scope_detail include the actual choice or constraint from the evidence, such as the
+    fields the form should collect. Use an empty string when no value is stated.
 12. Conflicting amounts or dates must be unclear; do not choose one.
 13. Read the full message and agreed-scope context. For each item classify intent as include,
     exclude, defer, conditional, replace, or unclear. Fill phase and condition with exact
@@ -59,7 +62,9 @@ Rules you must never break:
     A request to keep an existing item is not an addition. A change of payment provider alone
     leaves the ability to accept online payments in place.
 16. Use a current, explicit client decision as evidence. If the client sets a budget, quote the
-    amount and the words tying it to the budget. Preserve ownership and what the client supplies."""
+    amount and the words tying it to the budget. Classify a plainly stated new amount as confirmed
+    in this message even when it differs from context. The application will surface that difference
+    for approval. Preserve ownership and what the client supplies."""
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -79,7 +84,7 @@ RESPONSE_SCHEMA = {
                     "phase": {"type": "STRING"},
                     "condition": {"type": "STRING"},
                 },
-                "required": ["title", "field", "category", "quote", "intent", "phase", "condition"],
+                "required": ["title", "field", "category", "value", "quote", "explanation", "intent", "phase", "condition"],
             },
         }
     },
@@ -88,7 +93,12 @@ RESPONSE_SCHEMA = {
 
 
 class AIUnavailable(RuntimeError):
-    pass
+    def __init__(self, message: str, *, retry_with_model: bool = False):
+        super().__init__(message)
+        self.retry_with_model = retry_with_model
+
+
+_extraction_model = ContextVar("adaption_extraction_model", default="")
 
 
 def is_configured() -> bool:
@@ -138,8 +148,12 @@ def _json_schema(value):
     return value
 
 
-def model_name() -> str:
-    return settings.adaption_model if settings.ai_provider == "adaption" else settings.gemini_model
+def model_name(*, review: bool = False) -> str:
+    if settings.ai_provider != "adaption":
+        return settings.gemini_model
+    if review and settings.adaption_review_model.strip():
+        return settings.adaption_review_model.strip()
+    return settings.adaption_model
 
 
 def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schema: dict, max_tokens: int | None = None) -> dict:
@@ -147,8 +161,9 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
     if not is_configured():
         raise AIUnavailable("AI is disabled or the selected provider key is not configured")
     if settings.ai_provider == "adaption":
+        model = (_extraction_model.get() or model_name()) if schema_name == "requirements" else model_name(review=True)
         payload = {
-            "model": settings.adaption_model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -160,24 +175,28 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
             "max_tokens": max_tokens or settings.adaption_max_output_tokens,
             "store": False,
         }
-        if settings.adaption_model in {"deepseek-v4-flash", "glm-5.2", "glm-5.3-flash"}:
+        if model in {"deepseek-v4-flash", "glm-5.2", "glm-5.3-flash"}:
             payload["reasoning_effort"] = "low"
         try:
             with httpx.Client(timeout=settings.adaption_timeout_seconds) as client:
                 response = client.post(ADAPTION_ENDPOINT, headers={
                     "Authorization": "Bearer " + settings.adaption_api_key,
                 }, json=payload)
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise AIUnavailable("Adaption unreachable (" + type(exc).__name__ + ")") from None
+        except httpx.TransportError as exc:
+            raise AIUnavailable(
+                "Adaption unreachable (" + type(exc).__name__ + ")",
+                retry_with_model=isinstance(exc, httpx.ReadTimeout),
+            ) from None
         if response.status_code == 429:
             raise AIUnavailable("Adaption rate or credit limit reached (429)")
         if response.status_code >= 400:
-            raise AIUnavailable(f"Adaption request rejected ({response.status_code})")
+            raise AIUnavailable(f"Adaption request rejected ({response.status_code})",
+                                retry_with_model=response.status_code >= 500)
         try:
             data = response.json()
             choice = data["choices"][0]
             if choice.get("finish_reason") == "length":
-                raise AIUnavailable("Adaption output reached the token limit")
+                raise AIUnavailable("Adaption output reached the token limit", retry_with_model=True)
             return json.loads(choice["message"]["content"])
         except (KeyError, IndexError, TypeError, ValueError):
             raise AIUnavailable("Adaption returned an unusable response") from None
@@ -308,6 +327,23 @@ def extract_requirements(text: str, context: str = "") -> list[dict]:
     if settings.ai_provider == "adaption":
         return _extract_adaption(text, context=context) if context else _extract_adaption(text)
     return _extract_gemini(text, context=context) if context else _extract_gemini(text)
+
+
+def extract_with_backup(text: str, context: str = "") -> tuple[list[dict], str, str]:
+    primary = model_name()
+    try:
+        items = extract_requirements(text, context=context) if context else extract_requirements(text)
+        return items, primary, ""
+    except AIUnavailable as exc:
+        backup = settings.adaption_fallback_model.strip()
+        if settings.ai_provider != "adaption" or not exc.retry_with_model or not backup or primary == backup:
+            raise
+        token = _extraction_model.set(backup)
+        try:
+            items = extract_requirements(text, context=context) if context else extract_requirements(text)
+            return items, backup, str(exc)
+        finally:
+            _extraction_model.reset(token)
 
 
 def review_unclear_requirements(candidates: list[dict], source: str, context: str = "") -> list[dict]:
