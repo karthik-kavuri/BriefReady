@@ -307,44 +307,19 @@ class ClarificationAgent(BaseAgent):
         fallbacks: list[dict] = []
 
         if reply_mode:
-            # Reply answers are already extracted and validated upstream. This
-            # agent only closes remaining open questions with exact evidence.
-            matched_ids = set(state.question_updates.keys())
-            still_open = [
-                q for q in ctx.open_questions()
-                if str(q["id"]) not in matched_ids
-                and q.get("field") not in {
-                    "payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method",
-                }
-            ]
-            reply_matches: dict[str, tuple[str, str]] = {}
-            if still_open and state.llm_calls < state.max_llm_calls and ai.is_configured():
-                try:
-                    with ai.track_ai_telemetry() as telemetry:
-                        state.llm_calls += 1
-                        llm_calls += 1
-                        reply_matches = question_service.match_reply_answers(
-                            [{"id": q["id"], "field": q.get("field", "general"),
-                              "text": q.get("text", ""), "priority": q.get("priority", 3)}
-                             for q in still_open],
-                            source, context=prompt_context,
-                        )
-                    fallbacks = telemetry.get("fallback_events", [])
-                    if fallbacks:
-                        state.fallback_count += len(fallbacks)
-                except Exception as exc:  # noqa: BLE001
-                    state.fallback_count += 1
-                    fallbacks = [{"stage": "client_response_matching", "reason": str(exc)[:200]}]
-                tool_calls.append("questions.match_reply_answers")
+            # Reply answers are decided by the serial response pipeline in the
+            # workspace before this agent runs. This agent only prepares any
+            # remaining follow-up candidates; it never answers a question by
+            # guessing at the field.
             state.clarification_plan = {
                 "questions": [],
                 "question_diag": {"review_status": "reply_mode", "kept": 0},
                 "reply_questions": candidates,
-                "reply_matches": reply_matches,
+                "reply_matches": {},
             }
             summary = (
-                f"Prepared {len(candidates)} candidate follow-up question(s) and matched "
-                f"{len(state.question_updates) + len(reply_matches)} reply answer(s)."
+                f"Prepared {len(candidates)} candidate follow-up question(s); "
+                "reply answers were decided before orchestration."
             )
         else:
             reviewed, qdiag, fallbacks, llm_calls = self._review_questions(

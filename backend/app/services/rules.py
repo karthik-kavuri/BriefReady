@@ -153,7 +153,15 @@ DEADLINE_PATTERNS = [
     re.compile(r"(next (?:week|month|quarter))", re.I),
     re.compile(r"(end of (?:the )?(?:month|week|quarter))", re.I),
 ]
-PAGE_RE = re.compile(r"(\d+)[\s-]*(?:pages?|screens?|templates?)", re.I)
+PAGE_RE = re.compile(
+    r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    r"[\s-]*(?:pages?|screens?|templates?)",
+    re.I,
+)
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
 
 RESPONSIBILITY_RE = re.compile(
     r"\b(i|we|client|you|developer|we'll|i'll)\s*(?:will|'ll|can|would)?\s*"
@@ -631,7 +639,8 @@ def extract(text: str) -> Extraction:
     # ---- pages --------------------------------------------------------
     pm = PAGE_RE.search(text)
     if pm:
-        ex.page_count = int(pm.group(1))
+        raw_count = pm.group(1).lower()
+        ex.page_count = int(raw_count) if raw_count.isdigit() else _NUMBER_WORDS[raw_count]
         seen["page_count"] = Finding(
             field="page_count", title="Page count",
             value=f"{ex.page_count} pages", category="confirmed",

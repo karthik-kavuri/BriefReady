@@ -196,6 +196,25 @@ def _plain_question(text: str) -> bool:
     )
 
 
+_PAGE_ANSWER_RE = re.compile(
+    r"\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*[- ]?"
+    r"(?:pages?|screens?|templates?)\b",
+    re.I,
+)
+
+
+def _evidence_supports_answer(field: str, question_text: str, quote: str) -> bool:
+    """Validate an AI 'already answered' decision without over-rejecting facts."""
+    if field == "page_count":
+        # An explicit count or a named page list answers a page question even
+        # when the candidate wording adds words such as "required" or "total".
+        return bool(_PAGE_ANSWER_RE.search(quote)) or bool(
+            re.search(r"\b(?:home|about|contact|services?|products?)\b", quote, re.I)
+            and re.search(r"\bpages?\b", quote, re.I)
+        )
+    return supports_claim(field, field, question_text, quote)
+
+
 def for_new_feature(name: str) -> dict:
     return {
         "text": _clean(f"Should \u201c{name}\u201d be added to the agreed scope, and at what price?"),
@@ -312,7 +331,7 @@ def review_and_filter(
             elif decision == "already_answered":
                 q_text = cand.get("text", "")
                 matched_quote = evidence_haystack[chk.start:chk.end]
-                if not supports_claim(field, field, q_text, matched_quote):
+                if not _evidence_supports_answer(field, q_text, matched_quote):
                     decision = "keep"
 
             if decision in {"already_answered", "not_applicable"}:
@@ -356,13 +375,36 @@ def review_and_filter(
         if not chk.ok:
             continue
         field = _clean(str(item.get("field", "scope") or "scope")).lower().replace(" ", "_")[:48]
+        # Map synonymous AI-added fields to the canonical decision field so a
+        # project-specific AI question replaces a generic candidate on the same gap.
+        topic_alias = {
+            "content_source": "content_ownership",
+            "content": "content_ownership",
+            "assets": "content_ownership",
+            "photos": "content_ownership",
+            "acceptance_demo": "acceptance_criteria",
+            "sign_off": "acceptance_criteria",
+        }.get(field, field)
         try:
             prio = max(1, min(5, int(item.get("priority", 4))))
         except (TypeError, ValueError):
             prio = 4
+        if topic_alias in {"content_ownership", "acceptance_criteria"}:
+            existing_idx = next((i for i, q in enumerate(kept) if q.get("field") == topic_alias), None)
+            if existing_idx is not None:
+                kept[existing_idx] = {
+                    **kept[existing_idx],
+                    "text": q_text,
+                    "priority": max(int(kept[existing_idx].get("priority", 3)), prio),
+                    "requirement_title": _clean(str(item.get("reason", "") or ""))[:120],
+                    "requirement_quote": client_text[chk.start:chk.end],
+                }
+                seen_texts.add(q_text.lower())
+                diag["rewritten"] += 1
+                continue
         kept.append({
             "text": q_text,
-            "field": field or "scope",
+            "field": topic_alias or "scope",
             "priority": prio,
             "requirement_title": _clean(str(item.get("reason", "") or ""))[:120],
             "requirement_quote": client_text[chk.start:chk.end],

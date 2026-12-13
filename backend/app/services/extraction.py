@@ -32,6 +32,41 @@ SINGLE_FACTS = {"budget", "deadline", "page_count", "payment_gateway", "hosting"
 REVIEWED_UNCLEAR = "ai_reviewed"
 REJECTED_UNCLEAR = "ai_rejected"
 
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+    "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20,
+}
+_PAGE_COUNT_RE = re.compile(
+    r"\b(\d{1,2}|" + "|".join(_NUMBER_WORDS) + r")\s*[- ]?(?:pages?|screens?|templates?)\b",
+    re.I,
+)
+
+
+def _page_number(value: str) -> int | None:
+    token = value.strip().lower()
+    if token.isdigit():
+        return int(token)
+    return _NUMBER_WORDS.get(token)
+
+
+def _page_total_from_finding(finding: Finding) -> int | None:
+    """Return the stated page total, but not a named page label."""
+    text = f"{finding.title} {finding.value}"
+    match = _PAGE_COUNT_RE.search(text)
+    if match:
+        return _page_number(match.group(1))
+    if finding.value.strip().isdigit():
+        return int(finding.value.strip())
+    return None
+
+
+def _source_page_count(source: str) -> int | None:
+    match = _PAGE_COUNT_RE.search(source)
+    return _page_number(match.group(1)) if match else None
+
 
 def _is_website_title(title: str) -> bool:
     low = title.lower()
@@ -253,6 +288,69 @@ def _validate_finding(source: str, item: AIItem) -> Finding | None:
                    canonical_key=canonical_key_for(field, title), intent=intent)
 
 
+def _normalise_page_findings(extraction: Extraction, source: str) -> None:
+    """Keep one page total and treat individual named pages as scope details.
+
+    A model often emits each named page and the stated total as separate
+    ``page_count`` findings. That is one explicit page list, not a conflicting
+    count. Normalise it before conflict detection so the client is not asked a
+    question they already answered.
+    """
+    page_findings = [f for f in extraction.findings if f.field == "page_count"]
+    if not page_findings:
+        return
+
+    totals: list[Finding] = []
+    named: list[Finding] = []
+    for finding in page_findings:
+        total = _page_total_from_finding(finding)
+        if total is None:
+            named.append(finding)
+        else:
+            finding.value = f"{total} pages"
+            totals.append(finding)
+
+    if totals:
+        # Identical totals are duplicates; keep one. Different totals are a real
+        # conflict and stay for _populate_facts to mark unclear.
+        unique: dict[int, Finding] = {}
+        for finding in totals:
+            unique.setdefault(_page_total_from_finding(finding) or 0, finding)
+        totals = list(unique.values())
+    else:
+        count = _source_page_count(source)
+        if count is None and len(named) >= 2:
+            count = len({_norm(f.value or f.title) for f in named})
+        if count:
+            match = _PAGE_COUNT_RE.search(source)
+            quote = match.group(0) if match else (named[0].quote if named else "")
+            start = match.start() if match else (named[0].start if named else -1)
+            end = match.end() if match else (named[0].end if named else -1)
+            if quote:
+                totals = [Finding(
+                    field="page_count", title="Page count", value=f"{count} pages",
+                    category="confirmed", quote=quote, start=start, end=end,
+                    explanation="The client supplied an explicit page list.",
+                    confidence=0.85, origin="llm", canonical_key="field:page_count",
+                )]
+
+    # Individual pages are scope detail, never competing page totals.
+    converted: list[Finding] = []
+    seen_details: set[tuple[str, str]] = set()
+    for finding in named:
+        finding.field = "scope_detail"
+        finding.canonical_key = canonical_key_for("scope_detail", finding.title)
+        key = (_norm(finding.title), _norm(finding.quote))
+        if key in seen_details:
+            continue
+        seen_details.add(key)
+        converted.append(finding)
+
+    extraction.findings = [
+        f for f in extraction.findings if f.field != "page_count"
+    ] + totals + converted
+
+
 def _populate_facts(ex: Extraction) -> None:
     confirmed = [f for f in ex.findings if f.category == "confirmed"]
     features = {f.title for f in confirmed if f.field == "feature"}
@@ -358,6 +456,7 @@ def validate_model_findings(source: str, ai_items: list[dict]) -> tuple[Extracti
                 finding.category = "unclear"
                 finding.intent = ScopeIntent("unclear", finding.quote, finding.start, finding.end)
                 finding.explanation = "Confirm the payment scope because the request also excludes it for both sites."
+    _normalise_page_findings(extraction, source)
     _populate_facts(extraction)
     return extraction, stats
 

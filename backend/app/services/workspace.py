@@ -574,6 +574,11 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
 
     context = _build_reply_context(db, project)
     text = mask_directives(text)
+    from app.agents.response_pipeline import response_pipeline
+
+    reply_decisions, reply_meta = response_pipeline.decide(
+        open_q_dicts, text, context=context, use_ai=use_ai,
+    )
     _run_row, orch_state = orchestrator.run(
         db, project, project.session_id, AgentIntent.PROCESS_REPLY, text,
         use_ai=use_ai, progress_cb=progress_cb,
@@ -581,7 +586,14 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
     diag["agent_run_id"] = _run_row.id
     diag["selected_agents"] = orch_state.selected_agents
+    diag["response_matching"] = {
+        "status": reply_meta.get("status"),
+        "engine": reply_meta.get("engine"),
+        "decided": reply_meta.get("decided", 0),
+        "fallback_used": bool(reply_meta.get("fallback_used")),
+    }
     ai_authoritative = diag.get("ai_status") == "ok"
+    reply_ai_authoritative = reply_meta.get("status") == "ok"
     db.add(response)
     db.flush()
     project.analysis_error = diag.get("ai_detail", "") if diag.get("ai_status") == "failed" else ""
@@ -615,6 +627,7 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
         qid: ("answered", value, quote)
         for qid, (value, quote) in (orch_state.clarification_plan or {}).get("reply_matches", {}).items()
     }
+    reply_matches.update(reply_decisions)
     stage_q_matches = {
         **diag.get("question_updates", {}),
         **diag.get("flagged_question_matches", {}),
@@ -622,7 +635,10 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     }
     for q in open_questions:
         if q.field != "payment_gateway" or not provider_pending:
-            match = _answer_for(q, ex, text, use_rule_matching=not ai_authoritative)
+            match = _answer_for(
+                q, ex, text,
+                use_rule_matching=(not reply_ai_authoritative and not ai_authoritative),
+            )
             if match:
                 record_answer(q, *match)
                 continue
@@ -632,14 +648,18 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
             record_answer(q, excluded.quote, excluded.quote)
             exclusion_answers.add(q.id)
             continue
-        if q.id in stage_q_matches and q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}:
+        if q.id in stage_q_matches and (
+            reply_ai_authoritative
+            or q.field not in {"payment_gateway", "admin_scope", "budget", "deadline", "order_payment_method"}
+        ):
             status_tag, ans_val, ev_quote = stage_q_matches[q.id]
             evidence = validate_quote(text, ev_quote)
             if evidence.ok:
-                if status_tag == "declined":
+                intent_cat = scope_intent(text, evidence.start, evidence.end).category
+                if status_tag == "declined" or intent_cat == "excluded":
                     record_answer(q, ans_val or ev_quote, ev_quote)
                     exclusion_answers.add(q.id)
-                elif q.field in {"feature", "other", "scope_detail"} or scope_intent(text, evidence.start, evidence.end).category == "confirmed":
+                elif q.field in {"feature", "other", "scope_detail"} or intent_cat == "confirmed":
                     record_answer(q, ans_val, ev_quote)
                     continue
         if q.status == "open" and re.search(r"\benglish\s+only\b", text, re.I) and re.search(r"\b(?:translat\w*|language|bilingual|tamil)\b", q.text, re.I):
