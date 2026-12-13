@@ -178,6 +178,7 @@ class OrchestratorState(BaseModel):
     budget_plan: dict[str, Any] = Field(default_factory=dict)
     brief_plan: dict[str, Any] = Field(default_factory=dict)
     quality_verdict: dict[str, Any] = Field(default_factory=dict)
+    intake_plan: dict[str, Any] = Field(default_factory=dict)
     final_payload: dict[str, Any] = Field(default_factory=dict)
 
 

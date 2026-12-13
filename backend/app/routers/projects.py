@@ -13,6 +13,7 @@ from app.schemas import (
 )
 from app.serializers import project_summary, requirement as ser_requirement, workspace_payload
 from app.services import jobs, workspace
+from app.services.intake import RequestRejected, assess as assess_intake
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned, suggest_name
 
@@ -22,6 +23,16 @@ SAMPLE_REQUEST = (
     "Build a modern e-commerce website with online payments, a simple admin dashboard "
     "and mobile support. I need it quickly."
 )
+
+
+def _reject_unusable(text: str) -> None:
+    """Cheap synchronous gate for async endpoints that return before analysis."""
+    assessment = assess_intake(text)
+    if assessment.status in {"insufficient", "invalid"}:
+        raise HTTPException(
+            status_code=422,
+            detail=str(RequestRejected(assessment.status, assessment.reason, assessment.suggestion)),
+        )
 
 
 @router.post("/projects", status_code=201)
@@ -45,6 +56,12 @@ def create_project(
     db.commit()
 
     if async_mode and payload.request_text.strip():
+        try:
+            _reject_unusable(payload.request_text)
+        except HTTPException:
+            db.delete(project)
+            db.commit()
+            raise
         jobs.enqueue_job(db, project, "analyze_request", {
             "text": payload.request_text, "origin": "paste",
         })
@@ -52,7 +69,12 @@ def create_project(
         return workspace_payload(db, project)
 
     if payload.request_text.strip():
-        workspace.analyze_request(db, project, payload.request_text)
+        try:
+            workspace.analyze_request(db, project, payload.request_text)
+        except RequestRejected as exc:
+            db.delete(project)
+            db.commit()
+            raise HTTPException(status_code=422, detail=str(exc)) from None
     return workspace_payload(db, project)
 
 
@@ -146,12 +168,17 @@ def replace_request(
 ):
     limit(request, "analyze", 3)
     if async_mode:
+        _reject_unusable(payload.text)
         jobs.enqueue_job(db, project, "analyze_request", {
             "text": payload.text, "origin": "edit",
         })
         response.status_code = 202
         return workspace_payload(db, project)
-    workspace.analyze_request(db, project, payload.text, origin="edit")
+    try:
+        workspace.analyze_request(db, project, payload.text, origin="edit")
+    except RequestRejected as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return workspace_payload(db, project)
 
 
@@ -173,12 +200,17 @@ def reanalyze(
     if not snapshot:
         raise HTTPException(status_code=400, detail="There is no request to analyse yet")
     if async_mode:
+        _reject_unusable(snapshot.text)
         jobs.enqueue_job(db, project, "reanalyze", {
             "text": snapshot.text, "origin": "reanalyze",
         })
         response.status_code = 202
         return workspace_payload(db, project)
-    workspace.analyze_request(db, project, snapshot.text, origin="reanalyze")
+    try:
+        workspace.analyze_request(db, project, snapshot.text, origin="reanalyze")
+    except RequestRejected as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return workspace_payload(db, project)
 
 

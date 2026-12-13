@@ -21,6 +21,7 @@ from app.agents.tools import invoke_tool
 from app.services import (
     ai,
     extraction as extraction_service,
+    intake as intake_service,
     pricing as pricing_service,
     questions as question_service,
 )
@@ -31,6 +32,83 @@ from app.services.rules import _fmt_inr
 
 def _ms(t0: float) -> int:
     return int(round((time.monotonic() - t0) * 1000))
+
+
+class RequestIntakeAgent(BaseAgent):
+    name = "RequestIntakeAgent"
+    role = "Screens out greetings, gibberish and topics with no analysable project work"
+    default_model_tier = "lightweight"
+
+    def should_run(self, ctx: AgentContext, state: OrchestratorState) -> bool:
+        return ctx.intent in {AgentIntent.ANALYZE_REQUEST, AgentIntent.REANALYZE_REQUEST}
+
+    def execute(self, db: Session, ctx: AgentContext, state: OrchestratorState) -> AgentResult:
+        t0 = time.monotonic()
+        source = mask_directives(ctx.user_input)
+        assessment = intake_service.assess(source)
+        llm_calls = 0
+        fallbacks: list[dict] = []
+        tool_calls = ["intake.assess"]
+        model_used = "deterministic-intake"
+        source_kind = "deterministic"
+
+        # Only ambiguous prose needs the model. Clear work requests and clear
+        # greetings are settled by the deterministic gate, which keeps intake
+        # cheap and makes the common rejection path independent of the provider.
+        needs_model = (
+            assessment.confidence == "uncertain"
+            and assessment.status == intake_service.VALID
+            and ctx.use_ai
+            and ai.is_configured()
+            and state.llm_calls < state.max_llm_calls
+        )
+        if needs_model:
+            try:
+                with ai.track_ai_telemetry() as telemetry:
+                    state.llm_calls += 1
+                    llm_calls += 1
+                    raw = ai.classify_request(source)
+                assessment = intake_service.normalise_model_result(raw)
+                fallbacks = list(telemetry.get("fallback_events", []))
+                if fallbacks:
+                    state.fallback_count += len(fallbacks)
+                model_used = ai.model_name(review=True)
+                source_kind = "model"
+                tool_calls.append("ai.classify_request")
+            except (ai.AIUnavailable, ValueError, TypeError) as exc:
+                # A provider failure must not turn a plausible request away.
+                state.fallback_count += 1
+                fallbacks = [{"stage": "request_intake_validation", "reason": str(exc)[:200]}]
+                assessment = intake_service.assess(source)
+
+        rejected = assessment.status in {intake_service.INSUFFICIENT, intake_service.INVALID}
+        state.intake_plan = {
+            "classification": assessment.status,
+            "outcome": "rejected" if rejected else "accepted",
+            "reason": assessment.reason if rejected else "",
+            "suggestion": assessment.suggestion if rejected else "",
+            "source": source_kind,
+        }
+
+        return AgentResult(
+            agent_name=self.name,
+            role=self.role,
+            feature_key="request_intake_validation",
+            execution_mode=ExecutionMode.INDEPENDENT.value,
+            instruction_summary=get_prompt("request_intake_validation").summary(),
+            status=AgentStatus.FALLBACK if fallbacks else AgentStatus.COMPLETED,
+            model_used=model_used,
+            fallback_used=bool(fallbacks),
+            fallback_reason=str(fallbacks[0].get("reason", "")) if fallbacks else "",
+            duration_ms=_ms(t0),
+            llm_calls=llm_calls,
+            summary=(
+                f"Rejected the request as {assessment.status}: {assessment.reason}"
+                if rejected else "Accepted the request as analysable project work."
+            ),
+            tool_calls=tool_calls,
+            data=state.intake_plan,
+        )
 
 
 class RequirementExtractionAgent(BaseAgent):

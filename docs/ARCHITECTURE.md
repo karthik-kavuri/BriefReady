@@ -36,7 +36,11 @@ was not available through the audited product API.
 
 One `AgentOrchestrator` plans the work for each intent, builds a session-scoped
 `AgentContext`, runs independent agents concurrently and dependent agents in
-sequence, and records validated plans in `OrchestratorState`. The feature prompt
+sequence, and records validated plans in `OrchestratorState`. Request analysis
+starts with a bounded intake gate: obvious greetings and topics with no work are
+rejected by deterministic rules, ambiguous prose is classified by
+`RequestIntakeAgent` through the same prompt registry, and an unavailable model
+falls back to accepting a plausible request. The feature prompt
 registry (`app/agents/prompts.py`) is the only source of model-facing system
 instructions; `system_prompt_for(feature_key)` is used by every provider call.
 The feature graph (`app/agents/graph.py`) records dependencies and execution

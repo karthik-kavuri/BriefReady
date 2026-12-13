@@ -3,9 +3,10 @@
 FastAPI publishes the current schema at `/api/openapi.json` and interactive docs at
 `/api/docs`. The same-origin proxy uses the anonymous HttpOnly session cookie.
 Valid foreign resource operations return 404. Input failures return 422; stale
-optimizer recommendations and duplicate scope decisions return 409. Provider
-failures return usable rule results with a generic review warning; no AI, agent
-or job activity is exposed in API payloads.
+optimizer recommendations and duplicate scope decisions return 409. Requests that
+are greetings, unrelated text or topics with no analysable work return 422 before
+a brief is created or replaced. Provider failures return usable rule results with
+a generic review warning; no AI, agent or job activity is exposed in API payloads.
 
 | Resource | Operations |
 | --- | --- |

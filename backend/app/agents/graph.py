@@ -23,7 +23,13 @@ class FeatureNode:
 
 
 FEATURE_GRAPH: dict[str, FeatureNode] = {
-    "confirmed_requirements": FeatureNode("confirmed_requirements", "RequirementExtractionAgent", (), ExecutionMode.GROUPED),
+    "request_intake_validation": FeatureNode(
+        "request_intake_validation",
+        "RequestIntakeAgent",
+        (),
+        ExecutionMode.INDEPENDENT,
+    ),
+    "confirmed_requirements": FeatureNode("confirmed_requirements", "RequirementExtractionAgent", ("request_intake_validation",), ExecutionMode.GROUPED),
     "unclear_requirements": FeatureNode("unclear_requirements", "RequirementExtractionAgent", (), ExecutionMode.GROUPED),
     "excluded_requirements": FeatureNode("excluded_requirements", "RequirementExtractionAgent", (), ExecutionMode.GROUPED),
     "evidence_verification": FeatureNode(

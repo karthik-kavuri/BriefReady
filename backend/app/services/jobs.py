@@ -14,6 +14,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models import AnalysisJob, Project
 from app.services import ai, workspace
+from app.services.intake import RequestRejected
 
 log = logging.getLogger("briefready.jobs")
 
@@ -196,6 +197,27 @@ def _run_job(job_id: str) -> None:
                 )
             else:
                 raise ValueError(f"Unsupported job kind: {kind}")
+    except RequestRejected as exc:
+        elapsed = round(time.monotonic() - t0, 2)
+        with _PROGRESS_LOCK:
+            _JOB_PROGRESS.pop(job_id, None)
+        log.info("Background job %s (%s) stopped at intake after %.2fs", job_id, kind, elapsed)
+        with SessionLocal() as db:
+            job = db.get(AnalysisJob, job_id)
+            if job and job.status not in ("done", "failed"):
+                job.status = "failed"
+                job.stage = "rejected"
+                job.progress_message = "Not a project request"
+                job.error = str(exc)[:1000]
+                job.finished_at = _utcnow()
+                job.result_json = json.dumps({"elapsed_seconds": elapsed}, ensure_ascii=False)
+                project = db.get(Project, job.project_id)
+                if project:
+                    # Intake rejection is not an AI failure; avoid a review warning.
+                    project.analysis_state = "idle"
+                    project.analysis_error = ""
+                db.commit()
+        return
     except Exception as exc:  # noqa: BLE001
         elapsed = round(time.monotonic() - t0, 2)
         with _PROGRESS_LOCK:

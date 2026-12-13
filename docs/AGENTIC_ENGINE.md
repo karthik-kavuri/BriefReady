@@ -66,6 +66,7 @@ system prompt; a static AST test enforces this. The registry lives in
 
 | Feature | Prompt ID | Agent / execution | Model or deterministic tool | Validated output | Destination in the existing UI |
 | --- | --- | --- | --- | --- | --- |
+| Request intake | `request_intake_validation` | `RequestIntakeAgent` (first stage) | deterministic `intake.assess`; AI only for ambiguous prose | `valid`, `insufficient` or `invalid` with client-facing reason | Request form error; no brief is created |
 | Confirmed requirements | `confirmed_requirements` | `RequirementExtractionAgent` (grouped) | AI structured JSON | `requirements[]` with exact quote, offsets, category | Request, Overview, Brief |
 | Unclear requirements | `unclear_requirements` | `RequirementExtractionAgent` + `QualityReviewAgent` | AI, grouped; bounded second review only for flagged items | `category="unclear"` plus reviewed statement | Request evidence, Clarification, Brief |
 | Excluded / deferred scope | `excluded_requirements` | `RequirementExtractionAgent` | AI, grouped | `category="excluded"` / `intent="defer"` with quote | Request, Requirements, Scope decisions |
@@ -94,7 +95,7 @@ is the allowed "grouped" execution mode, not a second pipeline.
 
 | Intent | Stages |
 | --- | --- |
-| Analyze / reanalyze | extraction → evidence verification → quality review → clarification + budget + deliverables (concurrent) → brief |
+| Analyze / reanalyze | intake gate → extraction → evidence verification → quality review → clarification + budget + deliverables (concurrent) → brief |
 | Process reply | extraction → evidence verification → quality review → conflict + scope + clarification (concurrent) → brief |
 | Optimize budget | budget intelligence → quality guard |
 | Refresh / compare | brief generation → quality guard |
@@ -109,7 +110,7 @@ internal execution facility; no job or agent activity is returned to clients.
 
 ### Automated tests
 
-`backend/.venv/bin/python -m pytest -q` → **226 passed, 0 failed**, two
+`backend/.venv/bin/python -m pytest -q` → **234 passed, 0 failed**, two
 test-client dependency deprecation warnings. The new tests include:
 
 - prompt-registry completeness, AST enforcement that every AI call uses the

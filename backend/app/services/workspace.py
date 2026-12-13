@@ -18,6 +18,7 @@ from app.models import (
     Question, RequestSnapshot, Requirement, ScopeChange,
 )
 from app.services import extraction as extraction_service
+from app.services import intake as intake_service
 from app.services import pricing as pricing_service
 from app.services import questions as question_service
 from app.services.rules import _fmt_inr
@@ -135,14 +136,23 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
             db, project, project.session_id, intent, text,
             origin=origin, use_ai=use_ai, progress_cb=progress_cb,
         )
-        ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
-        diag["agent_run_id"] = _run_row.id
-        diag["selected_agents"] = orch_state.selected_agents
     except Exception:
         project.analysis_state = "failed"
         project.analysis_error = "Analysis failed before producing a result."
         db.commit()
         raise
+
+    intake_plan = orch_state.intake_plan or {}
+    if intake_plan.get("outcome") == "rejected":
+        raise intake_service.RequestRejected(
+            str(intake_plan.get("classification", intake_service.INVALID)),
+            str(intake_plan.get("reason", "")),
+            str(intake_plan.get("suggestion", "")),
+        )
+
+    ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
+    diag["agent_run_id"] = _run_row.id
+    diag["selected_agents"] = orch_state.selected_agents
 
     db.add(snapshot)
     db.flush()

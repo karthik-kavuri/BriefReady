@@ -20,7 +20,7 @@ client portal. Paste the text as it arrived.
 
 | Step | Behaviour |
 | --- | --- |
-| Paste request | The verbatim text is stored as an immutable request snapshot. Max 8,000 characters. |
+| Paste request | The verbatim text is stored as an immutable request snapshot. Max 8,000 characters. Greetings, small talk and topics with no analysable work are rejected before any brief is created. |
 | Analyse | Each item is **Confirmed**, **Unclear** or **Missing**. Confirmed/unclear/excluded items keep an exact character-for-character quotation and source offsets. Missing decisions never carry a quote because nothing was said. |
 | Review evidence | Every quote is rendered next to the finding. Vague wording ("modern", "quickly"), conditionals ("might add") and negations ("do not need login") are classified, not guessed. |
 | Clarify | Prioritised questions (1–5) are generated from the actual findings, not a fixed script. Questions can be edited, reprioritised, hidden, deleted or copied. Copy all unanswered questions in one click. |
@@ -104,8 +104,8 @@ backend/
     agents/
       prompts.py       versioned feature-prompt registry and system resolver
       graph.py         feature dependencies and execution modes
-      specialists.py   extraction, evidence, clarification, conflict, scope,
-                       deliverables, pricing, brief and quality agents
+      specialists.py   intake, extraction, evidence, clarification, conflict,
+                       scope, deliverables, pricing, brief and quality agents
       orchestrator.py  stages, concurrency, validation plans, run persistence
       tools.py         registered deterministic tools
     services/
@@ -113,13 +113,14 @@ backend/
       evidence.py      quote validation, clause-level conditionals, semantic support
       ai.py            Adaption AI (GLM 5.3 Flash) & Gemini structured-output clients
       extraction.py    hybrid merge with evidence + semantic gates
+      intake.py        deterministic request-intake gate and model-result validation
       questions.py     question generation and per-field dedupe
       pricing.py       feature hints, essential/optional defaults
       knapsack.py      0/1 knapsack optimiser
       jobs.py          background analysis runner
       workspace.py     all state transitions, brief composition, conflicts
   alembic/             migrations 0001-0004
-  tests/               226 tests
+  tests/               234 tests
 frontend/
   app/                 dashboard, project list, project workspace
   components/tabs/     overview, request, clarification, responses, costs, brief
@@ -269,9 +270,10 @@ source .venv/bin/activate
 pytest -q
 ```
 
-**226 tests pass** (agentic-engine run: 13 Dec 2026). Coverage includes:
+**234 tests pass** (agentic-engine run: 13 Dec 2026). Coverage includes:
 
 - full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
+- request-intake rejection for greetings, small talk and topics with no analysable work, with the previous brief preserved on re-edit;
 - exact-quote offsets and fabricated-quote rejection;
 - negation, conditional, uncertainty and trailing-negation detection;
 - 12 unseen requests across different domains (invariant: every claim has an exact quote);
@@ -339,7 +341,7 @@ The latest code audit and its limits are in [Final audit](docs/FINAL_AUDIT.md). 
 
 The workspace uses a light Bento Intelligence design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor, downloadable PDF brief export, and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
 
-Current results and limits are recorded in [Evaluation](docs/EVALUATION.md), the [agentic engine verification](docs/AGENTIC_ENGINE.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **226 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
+Current results and limits are recorded in [Evaluation](docs/EVALUATION.md), the [agentic engine verification](docs/AGENTIC_ENGINE.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **234 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
 
 The final local audit used http://localhost:3001 with an isolated SQLite database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
 

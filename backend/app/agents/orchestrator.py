@@ -30,6 +30,7 @@ from app.agents.specialists import (
     DeliverablesChecklistAgent,
     EvidenceVerificationAgent,
     QualityReviewAgent,
+    RequestIntakeAgent,
     RequirementExtractionAgent,
     ScopeManagementAgent,
 )
@@ -45,6 +46,7 @@ class AgentOrchestrator:
         self._registry: dict[str, BaseAgent] = {
             agent.name: agent
             for agent in (
+                RequestIntakeAgent(),
                 RequirementExtractionAgent(),
                 EvidenceVerificationAgent(),
                 ConflictResolutionAgent(),
@@ -65,6 +67,7 @@ class AgentOrchestrator:
         """Dynamically select specialized agents and concurrent stages based on intent."""
         if ctx.intent in {AgentIntent.ANALYZE_REQUEST, AgentIntent.REANALYZE_REQUEST}:
             return [
+                ["RequestIntakeAgent"],
                 ["RequirementExtractionAgent"],
                 ["EvidenceVerificationAgent"],
                 ["QualityReviewAgent"],
@@ -247,9 +250,20 @@ class AgentOrchestrator:
                         tool_calls=res.tool_calls,
                     ))
 
+                if state.intake_plan.get("outcome") == "rejected":
+                    # Intake is a hard gate: do not extract, price or build a
+                    # brief from text that is not analysable project work.
+                    break
+
             total_ms = int(round((time.monotonic() - t0) * 1000))
             run_row = persist_run("completed", total_ms)
-            run_row.summary = f"Completed {step_seq} agent step(s) in {total_ms}ms ({state.llm_calls} model call(s))."
+            if state.intake_plan.get("outcome") == "rejected":
+                run_row.summary = (
+                    f"Stopped at request intake after {step_seq} step(s): "
+                    f"{state.intake_plan.get('classification', 'rejected')}."
+                )
+            else:
+                run_row.summary = f"Completed {step_seq} agent step(s) in {total_ms}ms ({state.llm_calls} model call(s))."
             db.flush()
 
             emit(AgentEvent(
