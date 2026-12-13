@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.services import jobs
+from app.services import jobs, ai
 from app.db import SessionLocal, run_migrations
 from app.routers import brief, clarify, money, projects
 from app.session import get_session  # noqa: F401 - imported so the cookie dependency is registered
@@ -48,6 +48,11 @@ app.add_middleware(
 @app.exception_handler(ValueError)
 async def value_error_handler(_: Request, exc: ValueError):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(ai.AIUnavailable)
+async def ai_unavailable_handler(_: Request, exc: ai.AIUnavailable):
+    return JSONResponse(status_code=503, content={"detail": "AI could not complete this request. Please try again shortly."})
 
 
 @app.get("/api/health")

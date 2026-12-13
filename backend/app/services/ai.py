@@ -98,6 +98,11 @@ def _record_stage(stage: str, model: str, *, fallback_from: str = "", reason: st
         })
 
 
+def require_ai():
+    if settings.ai_required and not is_configured():
+        raise AIUnavailable("AI is unavailable. Please try again shortly.")
+
+
 def is_configured() -> bool:
     key = settings.adaption_api_key if settings.ai_provider == "adaption" else settings.gemini_api_key
     return bool(key) and settings.ai_enabled

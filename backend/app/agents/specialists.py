@@ -18,6 +18,7 @@ from app.agents.base import (
 from app.agents.graph import ExecutionMode
 from app.agents.prompts import get_prompt
 from app.agents.tools import invoke_tool
+from app.config import settings
 from app.services import (
     ai,
     extraction as extraction_service,
@@ -47,6 +48,7 @@ class RequirementExtractionAgent(BaseAgent):
 
     def execute(self, db: Session, ctx: AgentContext, state: OrchestratorState) -> AgentResult:
         t0 = time.monotonic()
+        ai.require_ai()
         source = mask_directives(ctx.user_input)
         prompt_ctx = ctx.to_prompt_context() if ctx.intent == AgentIntent.PROCESS_REPLY else ""
 
@@ -126,6 +128,8 @@ class RequirementExtractionAgent(BaseAgent):
                 data={"count": len(items), "question_updates": len(q_updates)},
             )
         except ai.AIUnavailable as exc:
+            if settings.ai_required:
+                raise
             ex = invoke_tool("rules.extract", source)
             state.fallback_count += 1
             state.raw_extraction = {
@@ -270,6 +274,8 @@ class ClarificationAgent(BaseAgent):
                     candidates, source, context=context, use_ai=True,
                 )
             fallbacks = list(telemetry.get("fallback_events", []))
+            if settings.ai_required and diag.get("review_status") == "fallback":
+                raise ai.AIUnavailable("AI clarification review could not complete.")
             if diag.get("review_status") == "fallback":
                 fallbacks.append({
                     "stage": "question_review",
@@ -279,6 +285,8 @@ class ClarificationAgent(BaseAgent):
                 state.fallback_count += len(fallbacks)
             return kept, diag, fallbacks, 1
         except Exception as exc:  # noqa: BLE001 - solver must never lose candidates
+            if settings.ai_required:
+                raise ai.AIUnavailable("AI clarification review could not complete.") from None
             state.fallback_count += 1
             kept, diag = question_service.review_and_filter(candidates, source, context=context, use_ai=False)
             diag["review_status"] = "fallback"

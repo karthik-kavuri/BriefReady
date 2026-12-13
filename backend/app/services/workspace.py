@@ -1447,6 +1447,8 @@ def compose_brief(db: Session, project: Project) -> dict:
 def refresh_brief(db: Session, project: Project, force: bool = False) -> BriefVersion:
     row = working_brief(db, project)
     from app.services import ai, brief_document
+    from app.config import settings
+    ai.require_ai()
     from app.agents.base import AgentIntent
     from app.agents.orchestrator import orchestrator
 
@@ -1489,6 +1491,8 @@ def refresh_brief(db: Session, project: Project, force: bool = False) -> BriefVe
                 db.commit()
                 return row
         except (ValueError, ai.AIUnavailable):
+            if settings.ai_required:
+                raise ai.AIUnavailable("AI brief generation could not complete.") from None
             # Keep the last document and mark it for review when generation is unavailable.
             if previous.get("rich_document"):
                 row.stale = True

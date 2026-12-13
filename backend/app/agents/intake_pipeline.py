@@ -54,6 +54,7 @@ class IntakePipeline:
     role = "Classifies the pasted message before any extraction or pricing starts"
 
     def run(self, text: str, *, use_ai: bool = True) -> tuple[IntakeAssessment, dict]:
+        ai.require_ai()
         source = mask_directives(text)
         meta = {
             "engine": "deterministic",
@@ -76,6 +77,8 @@ class IntakePipeline:
                 meta["model"] = ai.model_name(review=True)
                 return assessment, meta
             except (ai.AIUnavailable, ValueError, TypeError) as exc:
+                if settings.ai_required:
+                    raise ai.AIUnavailable("AI intake could not complete.") from None
                 # A provider failure must not turn a plausible request away.
                 meta["fallback_used"] = True
                 meta["fallback_reason"] = str(exc)[:200]

@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.6-flash"
     gemini_timeout_seconds: float = 60.0
     analysis_job_timeout_seconds: float = 300.0
+    ai_required: bool = False
     ai_enabled: bool = True
     # Hard cap so a hostile or huge request cannot burn the free tier.
     max_ai_input_chars: int = 12000

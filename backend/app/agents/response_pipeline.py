@@ -13,6 +13,7 @@ mapping.
 from __future__ import annotations
 
 from app.services import ai
+from app.config import settings
 from app.agents.clarification_contracts import validate_decisions
 from pydantic import ValidationError
 
@@ -39,6 +40,7 @@ class ResponseDecisionPipeline:
             "fallback_used": False,
             "fallback_reason": "",
         }
+        ai.require_ai()
         if not open_questions or not reply_text.strip():
             return {}, meta
         if not use_ai or not ai.is_configured():
@@ -62,6 +64,8 @@ class ResponseDecisionPipeline:
                 feature_key="client_response_matching",
             )
         except Exception as exc:  # noqa: BLE001 - provider failure keeps questions open
+            if settings.ai_required:
+                raise ai.AIUnavailable("AI reply interpretation could not complete.") from None
             meta["status"] = "fallback"
             meta["fallback_used"] = True
             meta["fallback_reason"] = "Clarification provider failed (" + type(exc).__name__ + ")."

@@ -13,10 +13,10 @@ from app.services import ai
 class DocumentSection(BaseModel):
     key: str = Field(min_length=1, max_length=80)
     heading: str = Field(min_length=1, max_length=160)
-    paragraphs: list[str] = Field(default_factory=list, max_length=30)
-    bullets: list[str] = Field(default_factory=list, max_length=40)
-    requirement_ids: list[str] = Field(default_factory=list)
-    evidence_refs: list[str] = Field(default_factory=list)
+    paragraphs: list[str] = Field(max_length=30)
+    bullets: list[str] = Field(max_length=40)
+    requirement_ids: list[str]
+    evidence_refs: list[str]
     status: Literal['confirmed', 'excluded', 'conditional', 'pending', 'estimate']
 
 
@@ -67,7 +67,7 @@ def render(document: dict) -> tuple[dict, str]:
     return {'type': 'doc', 'content': nodes}, '\n'.join(lines)
 
 
-def generate(payload: dict, *, correction: bool = False) -> dict:
+def _generate_once(payload: dict) -> dict:
     response = ai._call_provider(PROMPT, json.dumps(payload, ensure_ascii=False),
                                  'project_brief_document', GeneratedBrief.model_json_schema(), max_tokens=6500)
     document = GeneratedBrief.model_validate(response)
@@ -80,6 +80,8 @@ def generate(payload: dict, *, correction: bool = False) -> dict:
         if section.key in seen:
             raise ValueError('Duplicate document section key')
         seen.add(section.key)
+        if not any(text.strip() for text in section.paragraphs + section.bullets):
+            raise ValueError("Document section is empty. Populate paragraphs or bullets with supported content.")
         if not section.evidence_refs or any(ref not in facts for ref in section.evidence_refs):
             raise ValueError('Document section lacks valid evidence references')
         if any(ref not in requirements for ref in section.requirement_ids):
@@ -100,8 +102,13 @@ def generate(payload: dict, *, correction: bool = False) -> dict:
         raise ValueError('Brief omits validated requirements')
     review = ai.review_for_sharing('brief', render(merged)[1], payload)
     if review.get('approved') is not True:
-        if not correction:
-            return generate({**payload, 'correction_feedback': review.get('feedback', ''),
-                             'rejected_document': merged}, correction=True)
         raise ValueError('Brief quality review requires corrections')
     return merged
+
+
+def generate(payload: dict) -> dict:
+    try:
+        return _generate_once(payload)
+    except ValueError as exc:
+        return _generate_once({**payload, 'correction_feedback': str(exc)[:500],
+                               'instruction': 'Correct the validation issue. Exclusions require status excluded, never confirmed.'})
