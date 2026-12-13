@@ -1,9 +1,14 @@
-"""Background job execution, deduplication, slow responses, and safety limits."""
+"""Background job execution, deduplication, slow responses, and safety limits.
+
+The engine still runs long analyses in the background, but job/agent activity is
+internal: no project payload or HTTP endpoint exposes it.
+"""
 import json
 import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from sqlalchemy import select
 
 from app.config import settings
 from app.db import SessionLocal
@@ -11,16 +16,23 @@ from app.models import AnalysisJob, Project
 from app.services import ai, jobs
 
 
-def _poll_until_done(client, project_id: str, job_id: str, timeout: float = 5.0) -> dict:
+def _latest_job(project_id: str) -> AnalysisJob | None:
+    with SessionLocal() as db:
+        return db.scalars(
+            select(AnalysisJob)
+            .where(AnalysisJob.project_id == project_id)
+            .order_by(AnalysisJob.created_at.desc())
+        ).first()
+
+
+def _poll_until_done(project_id: str, timeout: float = 5.0) -> tuple[str, str, dict]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        r = client.get(f"/api/projects/{project_id}/jobs/{job_id}")
-        assert r.status_code == 200
-        data = r.json()
-        if data["job"]["status"] in ("done", "failed"):
-            return data
+        job = _latest_job(project_id)
+        if job and job.status in ("done", "failed"):
+            return job.status, job.error or "", json.loads(job.result_json or "{}")
         time.sleep(0.05)
-    raise AssertionError(f"Job {job_id} did not finish within {timeout}s")
+    raise AssertionError(f"Job for {project_id} did not finish within {timeout}s")
 
 
 def test_async_create_and_deduplicate_in_progress_job(client, monkeypatch):
@@ -51,18 +63,27 @@ def test_async_create_and_deduplicate_in_progress_job(client, monkeypatch):
     assert created.status_code == 202
     body = created.json()
     pid = body["id"]
-    job_id = body["job"]["id"]
-    assert body["analysis_state"] == "running"
+    assert "job" not in body
+    assert "analysis_state" not in body
+    assert _latest_job(pid) is not None
 
-    # A second reanalyze or request call while running must NOT spawn a duplicate job.
+    # A second reanalyze while running must NOT spawn a duplicate job.
     dup = client.post(f"/api/projects/{pid}/reanalyze?async=true")
     assert dup.status_code == 202
-    assert dup.json()["job"]["id"] == job_id
+    assert "job" not in dup.json()
+    with SessionLocal() as db:
+        active = db.scalars(
+            select(AnalysisJob).where(
+                AnalysisJob.project_id == pid,
+                AnalysisJob.status.in_(("queued", "running")),
+            )
+        ).all()
+    assert len(active) == 1
 
-    finished = _poll_until_done(client, pid, job_id)
-    assert finished["job"]["status"] == "done"
-    assert finished["project"]["analysis_state"] == "done"
-    assert finished["project"]["analysis_model"] == "glm-5.3-flash"
+    status, _error, _result = _poll_until_done(pid)
+    assert status == "done"
+    with SessionLocal() as db:
+        assert db.get(Project, pid).analysis_state == "done"
     assert calls == 1
 
 
@@ -98,12 +119,12 @@ def test_slow_ai_response_completes_without_timeout_or_500(client, monkeypatch):
     })
     assert created.status_code == 202
     pid = created.json()["id"]
-    job_id = created.json()["job"]["id"]
 
-    finished = _poll_until_done(client, pid, job_id, timeout=5.0)
-    assert finished["job"]["status"] == "done"
-    assert finished["job"]["result"]["elapsed_seconds"] >= 0.3
-    assert finished["project"]["analysis_state"] == "done"
+    status, _error, result = _poll_until_done(pid, timeout=5.0)
+    assert status == "done"
+    assert result["elapsed_seconds"] >= 0.3
+    with SessionLocal() as db:
+        assert db.get(Project, pid).analysis_state == "done"
 
 
 def test_stalled_job_fails_with_clear_error_on_safety_limit(client, monkeypatch):
@@ -128,13 +149,16 @@ def test_stalled_job_fails_with_clear_error_on_safety_limit(client, monkeypatch)
         db.commit()
         jid = job.id
 
-    res = client.get(f"/api/projects/{pid}/jobs/{jid}")
-    assert res.status_code == 200
-    data = res.json()
-    assert data["job"]["status"] == "failed"
-    assert "safety limit" in data["job"]["error"]
-    assert data["project"]["analysis_state"] == "failed"
-    assert "safety limit" in data["project"]["analysis_error"]
+    with SessionLocal() as db:
+        jobs.reconcile_stalled_jobs(db, pid)
+        job = db.get(AnalysisJob, jid)
+        assert job.status == "failed"
+        assert "safety limit" in (job.error or "")
+        assert db.get(Project, pid).analysis_state == "failed"
+        assert "safety limit" in (db.get(Project, pid).analysis_error or "")
+
+    # No job activity route is exposed.
+    assert client.get(f"/api/projects/{pid}/jobs/{jid}").status_code == 404
 
 
 def test_interrupted_jobs_marked_failed_on_startup(client):
@@ -156,8 +180,6 @@ def test_interrupted_jobs_marked_failed_on_startup(client):
 
     with SessionLocal() as db:
         jobs.fail_interrupted_jobs_on_startup(db)
-
-    res = client.get(f"/api/projects/{pid}/jobs/{jid}")
-    assert res.status_code == 200
-    assert res.json()["job"]["status"] == "failed"
-    assert "server restart" in res.json()["job"]["error"]
+        job = db.get(AnalysisJob, jid)
+        assert job.status == "failed"
+        assert "server restart" in (job.error or "")

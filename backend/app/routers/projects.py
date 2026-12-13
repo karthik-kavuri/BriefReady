@@ -6,14 +6,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import AnalysisJob, Project, Requirement, RequestSnapshot
+from app.models import Project, Requirement, RequestSnapshot
 from app.ratelimit import limit
 from app.schemas import (
     BudgetIn, ProjectCreate, ProjectUpdate, RequestIn, RequirementUpdate,
 )
-from app.serializers import (
-    analysis_job as ser_job, project_summary, requirement as ser_requirement, workspace_payload,
-)
+from app.serializers import project_summary, requirement as ser_requirement, workspace_payload
 from app.services import jobs, workspace
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned, suggest_name
@@ -47,16 +45,15 @@ def create_project(
     db.commit()
 
     if async_mode and payload.request_text.strip():
-        job, _ = jobs.enqueue_job(db, project, "analyze_request", {
+        jobs.enqueue_job(db, project, "analyze_request", {
             "text": payload.request_text, "origin": "paste",
         })
         response.status_code = 202
-        return {**workspace_payload(db, project), "job": ser_job(job)}
+        return workspace_payload(db, project)
 
-    diagnostic = None
     if payload.request_text.strip():
-        diagnostic = workspace.analyze_request(db, project, payload.request_text)
-    return {**workspace_payload(db, project), "diagnostic": diagnostic}
+        workspace.analyze_request(db, project, payload.request_text)
+    return workspace_payload(db, project)
 
 
 @router.post("/projects/sample", status_code=201)
@@ -77,13 +74,13 @@ def create_sample(
     db.add(project)
     db.commit()
     if async_mode:
-        job, _ = jobs.enqueue_job(db, project, "analyze_request", {
+        jobs.enqueue_job(db, project, "analyze_request", {
             "text": SAMPLE_REQUEST, "origin": "sample",
         })
         response.status_code = 202
-        return {**workspace_payload(db, project), "job": ser_job(job)}
-    diagnostic = workspace.analyze_request(db, project, SAMPLE_REQUEST, origin="sample")
-    return {**workspace_payload(db, project), "diagnostic": diagnostic}
+        return workspace_payload(db, project)
+    workspace.analyze_request(db, project, SAMPLE_REQUEST, origin="sample")
+    return workspace_payload(db, project)
 
 
 @router.get("/projects")
@@ -106,19 +103,6 @@ def get_project_detail(
     db: Session = Depends(get_db),
 ):
     return workspace_payload(db, project)
-
-
-@router.get("/projects/{project_id}/jobs/{job_id}")
-def get_job_status(
-    job_id: str,
-    project: Project = Depends(get_project),
-    db: Session = Depends(get_db),
-):
-    jobs.reconcile_stalled_jobs(db, project.id)
-    job = db.get(AnalysisJob, job_id)
-    if not job or job.project_id != project.id:
-        raise HTTPException(status_code=404, detail="Job not found")
-    return {"job": ser_job(job), "project": workspace_payload(db, project)}
 
 
 @router.patch("/projects/{project_id}")
@@ -162,13 +146,13 @@ def replace_request(
 ):
     limit(request, "analyze", 3)
     if async_mode:
-        job, _ = jobs.enqueue_job(db, project, "analyze_request", {
+        jobs.enqueue_job(db, project, "analyze_request", {
             "text": payload.text, "origin": "edit",
         })
         response.status_code = 202
-        return {**workspace_payload(db, project), "job": ser_job(job)}
-    diagnostic = workspace.analyze_request(db, project, payload.text, origin="edit")
-    return {**workspace_payload(db, project), "diagnostic": diagnostic}
+        return workspace_payload(db, project)
+    workspace.analyze_request(db, project, payload.text, origin="edit")
+    return workspace_payload(db, project)
 
 
 @router.post("/projects/{project_id}/reanalyze")
@@ -184,18 +168,18 @@ def reanalyze(
         active = jobs.get_active_job(db, project.id)
         if active:
             response.status_code = 202
-            return {**workspace_payload(db, project), "job": ser_job(active)}
+            return workspace_payload(db, project)
     snapshot = project.snapshots[-1] if project.snapshots else None
     if not snapshot:
         raise HTTPException(status_code=400, detail="There is no request to analyse yet")
     if async_mode:
-        job, _ = jobs.enqueue_job(db, project, "reanalyze", {
+        jobs.enqueue_job(db, project, "reanalyze", {
             "text": snapshot.text, "origin": "reanalyze",
         })
         response.status_code = 202
-        return {**workspace_payload(db, project), "job": ser_job(job)}
-    diagnostic = workspace.analyze_request(db, project, snapshot.text, origin="reanalyze")
-    return {**workspace_payload(db, project), "diagnostic": diagnostic}
+        return workspace_payload(db, project)
+    workspace.analyze_request(db, project, snapshot.text, origin="reanalyze")
+    return workspace_payload(db, project)
 
 
 @router.patch("/requirements/{requirement_id}")

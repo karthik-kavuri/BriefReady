@@ -45,7 +45,6 @@ def test_full_workflow(client):
     assert {"deadline", "design_direction"} <= unclear_fields
 
     assert data["brief"]["sections"]["budget"] == "To be confirmed"
-    assert data["analysis_model"] == "rules-engine"
     assert data["questions"], "clarification questions must be generated"
     assert all(1 <= q["priority"] <= 5 for q in data["questions"])
 

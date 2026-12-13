@@ -1,14 +1,27 @@
-"""Genuine agentic orchestration tests: dynamic routing, tools, SSE, isolation, fallback."""
+"""Genuine agentic orchestration tests: dynamic routing, tools, persistence, isolation, fallback."""
 import json
 import httpx
 import pytest
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.agents.base import AgentContext, AgentIntent, AgentResult, BaseAgent, OrchestratorState, build_context
 from app.agents.orchestrator import AgentOrchestrator
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Project
+from app.models import AgentRun, Project
 from app.services import ai
+
+
+def _latest_run(project_id: str) -> AgentRun:
+    with SessionLocal() as db:
+        return db.scalars(
+            select(AgentRun)
+            .options(selectinload(AgentRun.steps))
+            .where(AgentRun.project_id == project_id)
+            .order_by(AgentRun.created_at.desc())
+        ).first()
 
 
 def test_dynamic_agent_selection_by_intent():
@@ -32,7 +45,7 @@ def test_dynamic_agent_selection_by_intent():
     assert shr_agents == ["QualityReviewAgent"]
 
 
-def test_orchestrator_runs_end_to_end_persists_steps_and_streams_sse(client, monkeypatch):
+def test_orchestrator_runs_end_to_end_persists_steps_and_hides_activity_api(client, monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "adaption")
     monkeypatch.setattr(settings, "adaption_api_key", "test-secret")
     monkeypatch.setattr(settings, "adaption_model", "glm-5.3-flash")
@@ -70,30 +83,34 @@ def test_orchestrator_runs_end_to_end_persists_steps_and_streams_sse(client, mon
     assert r.status_code == 201
     p = r.json()
     pid = p["id"]
-    run = p["latest_agent_run"]
+    # Agent activity is persisted internally but never appended to the API payload.
+    assert "latest_agent_run" not in p
+    assert "diagnostic" not in p
+    assert "active_job" not in p and "latest_job" not in p
+
+    run = _latest_run(pid)
     assert run is not None
-    assert run["status"] == "completed"
-    assert run["llm_calls"] == 2  # extraction + feature-specific question review
-    step_names = [s["agent_name"] for s in run["steps"]]
+    assert run.status == "completed"
+    assert run.llm_calls == 2  # extraction + feature-specific question review
+    step_names = [s.agent_name for s in run.steps]
     assert "RequirementExtractionAgent" in step_names
     assert "EvidenceVerificationAgent" in step_names
     assert "ClarificationAgent" in step_names
     assert "QualityReviewAgent" in step_names
 
-    # Optimize invokes deterministic Knapsack via BudgetIntelligenceAgent
+    # Optimize invokes deterministic Knapsack via BudgetIntelligenceAgent,
+    # and does not return its run trace.
     opt = client.post(f"/api/projects/{pid}/optimize")
     assert opt.status_code == 200
-    assert opt.json()["agent_run"]["intent"] == "optimize_budget"
-    assert opt.json()["agent_run"]["steps"][0]["tool_calls"] == ["knapsack.optimize"]
+    assert "agent_run" not in opt.json()
+    run = _latest_run(pid)
+    assert run.intent == "optimize_budget"
+    first_step = sorted(run.steps, key=lambda s: s.seq)[0]
+    assert json.loads(first_step.output_json)["tool_calls"] == ["knapsack.optimize"]
 
-    # SSE stream replays real events
-    sse = client.get(f"/api/projects/{pid}/agent-runs/stream?once=true")
-    assert sse.status_code == 200
-    assert "text/event-stream" in sse.headers["content-type"]
-    events = [
-        json.loads(line[6:]) for line in sse.text.splitlines() if line.startswith("data: ")
-    ]
-    assert any(e["event_type"] == "run_completed" for e in events)
+    # The former observability endpoints are not part of the product surface.
+    assert client.get(f"/api/projects/{pid}/agent-runs").status_code == 404
+    assert client.get(f"/api/projects/{pid}/agent-runs/stream?once=true").status_code == 404
 
 
 def test_agent_fallback_recorded_and_session_isolation_enforced(client, monkeypatch):
@@ -119,12 +136,13 @@ def test_agent_fallback_recorded_and_session_isolation_enforced(client, monkeypa
     r = client.post("/api/projects", json={"request_text": "Build a simple website."})
     assert r.status_code == 201
     p = r.json()
-    assert p["latest_agent_run"]["fallback_count"] == 2  # extraction + question review
-    ext_step = next(s for s in p["latest_agent_run"]["steps"] if s["agent_name"] == "RequirementExtractionAgent")
-    assert ext_step["fallback_used"] is True
-    assert ext_step["model_used"] == "gemma-4-26b-a4b-it"
-    q_step = next(s for s in p["latest_agent_run"]["steps"] if s["agent_name"] == "ClarificationAgent")
-    assert q_step["fallback_used"] is True
+    run = _latest_run(p["id"])
+    assert run.fallback_count == 2  # extraction + question review
+    ext_step = next(s for s in run.steps if s.agent_name == "RequirementExtractionAgent")
+    assert ext_step.fallback_used is True
+    assert ext_step.model_used == "gemma-4-26b-a4b-it"
+    q_step = next(s for s in run.steps if s.agent_name == "ClarificationAgent")
+    assert q_step.fallback_used is True
 
     # Session isolation on context builder
     with SessionLocal() as db:
@@ -132,7 +150,7 @@ def test_agent_fallback_recorded_and_session_isolation_enforced(client, monkeypa
         with pytest.raises(PermissionError):
             build_context(db, proj, "other-session-id", AgentIntent.ANALYZE_REQUEST)
 
-    # Session isolation on HTTP endpoint (fresh TestClient has different session cookie)
+    # The activity endpoints are gone for every session, including this owner.
     from fastapi.testclient import TestClient
     from app.main import app
     with TestClient(app) as other_client:

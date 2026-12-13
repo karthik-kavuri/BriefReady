@@ -905,13 +905,6 @@ def process_response(db: Session, project: Project, text: str, use_ai: bool = Tr
     return {
         "response_id": response.id,
         "seq": response.seq,
-        "engine": diag.get("engine"),
-        "model": diag.get("model"),
-        "ai_status": diag.get("ai_status"),
-        "second_review_ran": diag.get("second_review_ran", False),
-        "flagged_count": diag.get("flagged_count", 0),
-        "stage_models": diag.get("stage_models", {}),
-        "fallback_events": diag.get("fallback_events", []),
         "answered": answered,
         "conflicts": conflicts,
         "scope_changes": changes,

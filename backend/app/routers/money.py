@@ -13,7 +13,7 @@ from app.agents.orchestrator import orchestrator
 from app.db import get_db
 from app.models import PricingFeature, Project
 from app.schemas import BudgetIn, PricingCreate, PricingUpdate, OptimizeApply
-from app.serializers import agent_run as ser_agent_run, pricing as ser_pricing, workspace_payload
+from app.serializers import pricing as ser_pricing, workspace_payload
 from app.services import workspace
 from app.services.knapsack import Item, optimize
 from app.session import AnonSession, get_project, get_session
@@ -116,7 +116,7 @@ def run_optimizer(
     db: Session = Depends(get_db),
 ):
     try:
-        run_row, orch_state = orchestrator.run(
+        _run_row, orch_state = orchestrator.run(
             db, project, project.session_id, AgentIntent.OPTIMIZE_BUDGET,
         )
         db.commit()
@@ -126,7 +126,6 @@ def run_optimizer(
     return {
         "revision": pricing_revision(project),
         **orch_state.budget_plan,
-        "agent_run": ser_agent_run(run_row),
     }
 
 

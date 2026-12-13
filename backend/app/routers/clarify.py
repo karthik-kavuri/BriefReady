@@ -13,7 +13,7 @@ from app.schemas import (
     ConflictResolveIn, QuestionCreate, QuestionUpdate, ResponseIn, ScopeDecisionIn,
 )
 from app.serializers import (
-    analysis_job as ser_job, conflict as ser_conflict, question as ser_question,
+    conflict as ser_conflict, question as ser_question,
     response as ser_response, scope_change as ser_scope_change, workspace_payload,
 )
 from app.services import jobs, workspace
@@ -124,9 +124,9 @@ def add_response(
 ):
     limit(request, "analyze", 3)
     if async_mode:
-        job, _ = jobs.enqueue_job(db, project, "process_response", {"text": payload.text})
+        jobs.enqueue_job(db, project, "process_response", {"text": payload.text})
         response.status_code = 202
-        return {"job": ser_job(job), "project": workspace_payload(db, project)}
+        return {"project": workspace_payload(db, project)}
     result = workspace.process_response(db, project, payload.text)
     return {**result, "project": workspace_payload(db, project)}
 

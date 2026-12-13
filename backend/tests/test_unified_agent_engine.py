@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import ast
+import json
 import pathlib
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.agents.graph import FEATURE_GRAPH
 from app.agents.orchestrator import orchestrator
@@ -10,7 +14,19 @@ from app.agents.prompts import (
     PROMPT_REGISTRY, SYSTEM_PROMPTS, get_prompt, system_prompt_for,
 )
 from app.config import settings
+from app.db import SessionLocal
+from app.models import AgentRun
 from app.services import ai, extraction
+
+
+def _latest_run(project_id: str) -> AgentRun:
+    with SessionLocal() as db:
+        return db.scalars(
+            select(AgentRun)
+            .options(selectinload(AgentRun.steps))
+            .where(AgentRun.project_id == project_id)
+            .order_by(AgentRun.created_at.desc())
+        ).first()
 
 
 def test_every_registered_feature_has_a_prompt_and_summary():
@@ -118,7 +134,7 @@ def test_production_analysis_skips_the_legacy_extraction_pipeline(client, monkey
 
     r = client.post("/api/projects", json={"request_text": "Build a website."})
     assert r.status_code == 201
-    assert r.json()["latest_agent_run"]["status"] == "completed"
+    assert _latest_run(r.json()["id"]).status == "completed"
 
 
 def test_reply_flow_traces_every_agent_output_to_a_registry_prompt(client, monkeypatch):
@@ -155,13 +171,15 @@ def test_reply_flow_traces_every_agent_output_to_a_registry_prompt(client, monke
     })
     assert r.status_code == 201
     after = client.get(f"/api/projects/{pid}").json()
-    steps = after["latest_agent_run"]["steps"]
-    names = [s["agent_name"] for s in steps]
+    run = _latest_run(pid)
+    steps = sorted(run.steps, key=lambda s: s.seq)
+    names = [s.agent_name for s in steps]
     assert "ConflictResolutionAgent" in names
     assert "ScopeManagementAgent" in names
     assert "ClarificationAgent" in names
     for step in steps:
-        assert step["feature_key"] in PROMPT_REGISTRY, step["feature_key"]
+        output = json.loads(step.output_json or "{}")
+        assert output["feature_key"] in PROMPT_REGISTRY, output["feature_key"]
     assert after["totals"] == totals_before  # pending scope never leaks into costs
     assert any(c["status"] == "open" for c in after["conflicts"])
     assert any(s["decision"] == "pending" for s in after["scope_changes"])
@@ -192,6 +210,8 @@ def test_clarification_agent_review_rewrites_the_workspace_question(client, monk
     assert r.status_code == 201
     p = r.json()
     assert "What exact pages should the website launch with?" in [q["text"] for q in p["questions"]]
-    step = next(s for s in p["latest_agent_run"]["steps"] if s["agent_name"] == "ClarificationAgent")
-    assert step["feature_key"] == "clarification_questions"
-    assert step["data"]["question_review"]["review_status"] == "ok"
+    run = _latest_run(p["id"])
+    step = next(s for s in run.steps if s.agent_name == "ClarificationAgent")
+    output = json.loads(step.output_json or "{}")
+    assert output["feature_key"] == "clarification_questions"
+    assert output["data"]["question_review"]["review_status"] == "ok"

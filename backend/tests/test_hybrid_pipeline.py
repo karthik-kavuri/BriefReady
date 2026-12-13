@@ -320,7 +320,7 @@ def test_clarification_ai_added_reply_match_and_unchanged_rerun(client, monkeypa
     # Re-run without changing input -> preserves existing questions
     r_same = client.post(f"/api/projects/{pid}/reanalyze")
     assert r_same.status_code == 200
-    assert r_same.json()["diagnostic"]["question_review"]["review_status"] == "preserved_unchanged"
+    assert [q["id"] for q in r_same.json()["questions"]] == [q["id"] for q in ws["questions"]]
     assert [q["text"] for q in r_same.json()["questions"] if q["status"] == "open"] == [q["text"] for q in open_after]
 
     # Simulate AI failure on re-run -> fallback keeps essential unanswered questions without duplicates

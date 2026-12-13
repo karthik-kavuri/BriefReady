@@ -58,7 +58,7 @@ def test_reviewed_unclear_statements_follow_each_client_message(client, monkeypa
         result = client.post("/api/projects", json={"request_text": text})
         assert result.status_code == 201
         project = result.json()
-        assert project["diagnostic"]["unclear_review"]["approved"] == 1
+        assert sum(1 for item in project["requirements"] if item["origin"] == "ai_reviewed") == 1
         reviewed = [item for item in project["requirements"] if item["origin"] == "ai_reviewed"]
         assert [(item["quote"], item["explanation"]) for item in reviewed] == [(quote, expected[quote])]
         pid = project["id"]
@@ -192,8 +192,7 @@ def test_failed_ai_warning_survives_refresh(client, monkeypatch):
     monkeypatch.setattr(ai, 'extract_requirements', fail)
     created=client.post('/api/projects', json={'request_text':'Build a portfolio.'}).json()
     refreshed=client.get('/api/projects/'+created['id']).json()
-    assert refreshed['analysis_model']=='rules-engine'
-    assert refreshed['analysis_error']=='Provider unavailable during test'
+    assert refreshed['review_warning'] is True
 
 
 def test_negated_or_tentative_gateway_is_not_a_confirmed_provider():

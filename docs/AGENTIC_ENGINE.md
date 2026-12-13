@@ -46,13 +46,15 @@ flowchart TD
   completion are preserved.
 - Excluded, conditional and pending items never enter confirmed requirements,
   deliverables, totals or approved brief sections.
-- A model failure is reported as `ai_status` (`failed`, `not_configured`,
-  `off`) with a deterministic fallback; it is never presented as a successful AI
-  analysis. Sharing is blocked when the review is unavailable or invalid.
+- A model failure falls back to deterministic output and is never presented as a
+  successful AI analysis. The product surfaces only a generic "review may have
+  missed details" warning; provider, model, fallback and agent details stay
+  internal. Sharing is blocked when the review is unavailable or invalid.
 
-The backend keeps an agent-run/SSE record for tests and operational inspection.
-It is not exposed as a product screen; the frontend was restored to the Round 2
-source (only `frontend/.gitignore` now also ignores local `.env*` files).
+The backend keeps an internal agent-run/step record for tests and operations.
+There is no agent-run or SSE HTTP endpoint, no AI status/diagnostic in API
+payloads, and no product screen for AI activity. The frontend is the Round 2
+tabbed workspace.
 
 ## Feature-to-prompt trace
 
@@ -68,7 +70,7 @@ system prompt; a static AST test enforces this. The registry lives in
 | Unclear requirements | `unclear_requirements` | `RequirementExtractionAgent` + `QualityReviewAgent` | AI, grouped; bounded second review only for flagged items | `category="unclear"` plus reviewed statement | Request evidence, Clarification, Brief |
 | Excluded / deferred scope | `excluded_requirements` | `RequirementExtractionAgent` | AI, grouped | `category="excluded"` / `intent="defer"` with quote | Request, Requirements, Scope decisions |
 | Missing decisions | `missing_decisions` | Extraction + `ClarificationAgent` | `rules._missing` (deterministic) | gap records, feature-gated | Clarification questions |
-| Evidence verification | `evidence_verification` | `EvidenceVerificationAgent` | `extraction.validate_model_findings`, `evidence.*` | exact quote, offsets, support and date checks | Request evidence, diagnostics |
+| Evidence verification | `evidence_verification` | `EvidenceVerificationAgent` | `extraction.validate_model_findings`, `evidence.*` | exact quote, offsets, support and date checks | Request evidence |
 | Deliverables checklist | `deliverables_checklist` | `DeliverablesChecklistAgent` | confirmed features with quotes | `titles[]` | Deliverables tab |
 | Clarification questions | `clarification_questions` | `ClarificationAgent` | AI review over deterministic candidates | `question_reviews` keep/rewrite/drop/duplicate/already-answered; added questions | Clarification tab |
 | Client response matching | `client_response_matching` | `ClarificationAgent` + extraction bundle | AI review; exact reply quote required | question answered/declined/still-open | Responses, Clarification |
@@ -98,10 +100,10 @@ is the allowed "grouped" execution mode, not a second pipeline.
 | Refresh / compare | brief generation → quality guard |
 | Share review | quality review |
 
-Bounds: at most 3 model calls per run, 10 agent steps, and a 25-second provider
+Bounds: at most 3 model calls per run, 10 agent steps, and a 120-second provider
 timeout. SQLite rows for a run are written after model calls, so the database
-writer lock is not held while waiting on the provider. Background jobs and the
-SSE broker are backend facilities; deterministic endpoints remain synchronous.
+writer lock is not held while waiting on the provider. Background jobs remain an
+internal execution facility; no job or agent activity is returned to clients.
 
 ## Verification
 
@@ -115,7 +117,7 @@ test-client dependency deprecation warnings. The new tests include:
 - validated agent output populating the existing Clarification UI;
 - production analysis bypassing the legacy `extraction.analyze` pipeline;
 - reply-flow traceability through conflict/scope/clarification agents;
-- fallback accounting, session isolation, background jobs and SSE;
+- fallback accounting, session isolation, internal run history and background jobs;
 - existing evidence, scope, money, checklist, version and isolation regressions.
 
 TypeScript (`tsc --noEmit`), ESLint and `next build` pass on the restored

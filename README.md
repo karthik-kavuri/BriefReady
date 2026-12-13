@@ -74,7 +74,8 @@ The orchestrator runs feature-specific agents for extraction, evidence
 verification, clarification, conflicts, scope, deliverables, pricing, the brief
 and final review. Validated plans are applied by `workspace.py`, the single state
 writer; AI never writes project rows directly. A model failure falls back to the
-deterministic rules and reports `ai_status` honestly. The product remains the
+deterministic rules and shows only a generic review warning, never AI activity. The
+product remains the
 Round 2 tabbed workspace: there is no separate agent dashboard or chatbot. See
 [agentic verification](docs/AGENTIC_ENGINE.md).
 
@@ -99,7 +100,7 @@ backend/
     serializers.py     API JSON contract
     session.py         anonymous session cookie
     ratelimit.py       in-process request limiting
-    routers/           projects, clarify, money, brief, agent-run observability
+    routers/           projects, clarify, money, brief
     agents/
       prompts.py       versioned feature-prompt registry and system resolver
       graph.py         feature dependencies and execution modes
@@ -160,7 +161,7 @@ Interactive docs: `http://127.0.0.1:8000/api/docs` · OpenAPI JSON: `/api/openap
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Liveness, environment, whether AI is configured, model label. |
+| `GET` | `/api/health` | Liveness, environment and revision. |
 | `GET` | `/api/projects` | List this session's projects (search `?q=`). |
 | `POST` | `/api/projects` | Create and analyse a project from `request_text`. |
 | `POST` | `/api/projects/sample` | Create the official sample scenario. |
@@ -252,18 +253,11 @@ Adaption account. The integration uses Adaption's Chat Completions API with stru
 JSON output and disables completion storage. Adaption requests are not automatically
 retried, preventing duplicate credit usage after an uncertain response.
 
-`/api/health` reports the selected provider, configured model and whether its key is
-present and AI is enabled. This configuration check does not prove a successful AI
-request; an analysis returning `diagnostic.ai_status: "ok"` does. Existing analyses
-retain the model that produced them until reanalysis.
-
-The current model was selected after a reproduced GLM timeout and live comparison.
-See [AI reliability correction](docs/AI_RELIABILITY_FIX.md) for the measured results.
-
+The API does not expose the provider, model, agent runs or analysis diagnostics.
 Without the selected provider's key, the deterministic engine produces the analysis.
 AI findings pass the same evidence and semantic validation for both providers. Provider
-errors fall back to rules and return `ai_status: "failed"`. Keys and raw upstream error
-bodies are never included in those diagnostics.
+errors fall back to rules and surface only a generic review warning. Keys and raw
+upstream error bodies are never returned.
 
 ---
 

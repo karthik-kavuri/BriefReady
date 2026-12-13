@@ -48,12 +48,14 @@ pricing plans, deliverables and brief sections using the existing deterministic
 rules. Excluded, conditional and pending items never become confirmed
 requirements, deliverables or costs. Scope changes require an individual
 decision; approved versions and manual edits are never overwritten. A failed
-model call records `ai_status` and falls back to deterministic output.
+model call falls back to deterministic output and only a generic review warning
+is surfaced.
 
-The run history (`agent_runs`, `agent_steps`) and SSE endpoint exist for tests
-and operational inspection, not as a product screen. The frontend remains the
-Round 2 tabbed workspace. See [agentic verification](AGENTIC_ENGINE.md) for the
-feature-by-feature trace and old-vs-new measurements.
+The run history (`agent_runs`, `agent_steps`) is internal for tests and
+operations. No agent-run, SSE, job or diagnostic endpoint is exposed, and the
+frontend remains the Round 2 tabbed workspace. See
+[agentic verification](AGENTIC_ENGINE.md) for the feature-by-feature trace and
+old-vs-new measurements.
 
 ## Database schema
 

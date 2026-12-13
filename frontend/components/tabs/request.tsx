@@ -343,7 +343,7 @@ export function RequestTab({
                 return <CategoryBadge key={c} category={c} count={n} />;
               })}
             </div>
-            {project.analysis_error ? (
+            {project.review_warning ? (
               <Alert tone="warn" className="mt-3">
                 This review may have missed some details. Check the findings or try again.
               </Alert>
@@ -569,7 +569,6 @@ function RequirementCard({
           req.value !== "Requested" ? (
             <span className="text-[13px] text-muted">· {req.value}</span>
           ) : null}
-          {req.origin === "ai_reviewed" ? <Badge tone="info">Verified against request</Badge> : null}
           {req.origin === "manual" ? <Badge>Edited</Badge> : null}
           <span className="mono ml-auto hidden text-[12px] uppercase tracking-wider text-faint sm:inline">
             {req.field.replace(/_/g, " ")}
