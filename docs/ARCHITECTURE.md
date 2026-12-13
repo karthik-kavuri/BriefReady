@@ -38,10 +38,12 @@ One `AgentOrchestrator` plans the work for each intent, builds a session-scoped
 `AgentContext`, runs independent agents concurrently and dependent agents in
 sequence, and records validated plans in `OrchestratorState`. Request analysis
 starts with a separate serial pipeline: `app/agents/intake_pipeline.py` owns a
-dedicated GenAI intake call, settles obvious greetings with deterministic rules,
-and returns an accept/reject verdict before the orchestrator starts. Rejections
-stop the chain; accepted text then enters the orchestrator's parallel stages. An
-unavailable model falls back to accepting a plausible request. The feature prompt
+dedicated GenAI intake call and returns an accept/reject verdict before the
+orchestrator starts. When a provider is configured, the model is the primary
+classifier for every request; deterministic rules are the primary path only when
+AI is absent. A provider failure falls back to those deterministic rules, so a
+plausible request is not turned away. Rejections stop the chain; accepted text
+then enters the orchestrator's parallel stages. The feature prompt
 registry (`app/agents/prompts.py`) is the only source of model-facing system
 instructions; `system_prompt_for(feature_key)` is used by every provider call.
 The feature graph (`app/agents/graph.py`) records dependencies and execution

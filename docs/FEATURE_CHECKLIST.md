@@ -6,7 +6,7 @@ Agentic traceability: [Unified agentic engine](AGENTIC_ENGINE.md).
 | Area | Status | Verified behavior |
 | --- | --- | --- |
 | Unified agentic engine | Implemented | One orchestrator, feature-prompt registry, concurrent/grouped agents, validated plans applied by `workspace.py`; no separate agent UI |
-| Request intake | Implemented | Separate serial GenAI intake pipeline runs before the parallel orchestrator stages; greetings, small talk and topics with no analysable work return 422 before a brief exists, and a provider failure falls back to accepting plausible work |
+| Request intake | Implemented | Separate serial GenAI intake pipeline runs before the parallel orchestrator stages; AI is the primary classifier when configured, deterministic rules apply only when it is absent, and greetings or topics with no analysable work return 422 before a brief exists |
 | No-login core workflow | Implemented | Paste, genuine analysis, original text, immediate editable brief |
 | Editable example | Implemented | Homepage sample fills input; user can edit and run real analysis |
 | Requirement review | Implemented | Confirmed/Unclear/Missing/Excluded, exact quotes, offsets, search/highlighting |

@@ -57,7 +57,9 @@ def test_orchestrator_runs_end_to_end_persists_steps_and_hides_activity_api(clie
         payload = json.loads(request.content)
         schema_name = payload["response_format"]["json_schema"]["name"]
         content = (
-            {"reviews": [], "added_questions": []}
+            {"classification": "valid", "reason": "Project request.", "suggestion": ""}
+            if schema_name == "request_intake"
+            else {"reviews": [], "added_questions": []}
             if schema_name == "question_reviews"
             else {
                 "requirements": [
@@ -122,11 +124,17 @@ def test_agent_fallback_recorded_and_session_isolation_enforced(client, monkeypa
     original_client = httpx.Client
 
     def handle(request):
-        model = json.loads(request.content)["model"]
+        payload = json.loads(request.content)
+        model = payload["model"]
         if model == "glm-5.3-flash":
             raise httpx.ReadTimeout("primary timeout")
+        content = (
+            {"classification": "valid", "reason": "Project request.", "suggestion": ""}
+            if payload["response_format"]["json_schema"]["name"] == "request_intake"
+            else {"requirements": [], "question_updates": []}
+        )
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
-            "content": json.dumps({"requirements": [], "question_updates": []}),
+            "content": json.dumps(content),
         }}]})
 
     monkeypatch.setattr(ai.httpx, "Client", lambda **kw: original_client(

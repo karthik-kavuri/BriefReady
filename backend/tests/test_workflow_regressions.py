@@ -17,9 +17,18 @@ def _mock_adaption(monkeypatch, handler):
 
     def transport(request):
         payload = json.loads(request.content)
-        calls.append(payload["response_format"]["json_schema"]["name"])
+        schema_name = payload["response_format"]["json_schema"]["name"]
+        calls.append(schema_name)
+        if schema_name == "request_intake":
+            content = {
+                "classification": "valid",
+                "reason": "This is a project request.",
+                "suggestion": "",
+            }
+        else:
+            content = handler(payload)
         return httpx.Response(200, json={
-            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(handler(payload))}}],
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(content)}}],
         })
 
     monkeypatch.setattr(ai.httpx, "Client", lambda **kw: original_client(
@@ -55,7 +64,7 @@ def test_conference_separates_event_date_from_delivery_deadline(client, monkeypa
     assert events
     # Clean extraction skips the flagged second review, but the clarification
     # feature still reviews its candidate questions with its own prompt.
-    assert calls == ["requirements", "question_reviews"]
+    assert calls == ["request_intake", "requirements", "question_reviews"]
 
 
 def test_furniture_english_only_closes_translation_and_strips_bilingual(client, monkeypatch):

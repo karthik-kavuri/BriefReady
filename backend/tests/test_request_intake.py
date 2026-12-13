@@ -108,6 +108,38 @@ def test_pipeline_rejects_model_classification(monkeypatch):
     assert meta["engine"] == "ai"
 
 
+def test_ai_is_primary_classifier_when_configured(monkeypatch):
+    """With AI present, the model decides even when rules would reject."""
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    calls: list[str] = []
+
+    def classify(text: str) -> dict:
+        calls.append(text)
+        return {
+            "classification": "valid",
+            "reason": "This contains project work.",
+            "suggestion": "",
+        }
+
+    monkeypatch.setattr(intake_pipeline_module, "classify_request", classify)
+    decision, meta = intake_pipeline_module.intake_pipeline.run("hello how")
+    assert decision.status == intake.VALID
+    assert meta["engine"] == "ai"
+    assert calls == ["hello how"]
+
+
+def test_deterministic_is_primary_when_ai_is_not_present(monkeypatch):
+    monkeypatch.setattr(ai, "is_configured", lambda: False)
+
+    def should_not_call(text: str) -> dict:
+        raise AssertionError("model must not be called when AI is absent")
+
+    monkeypatch.setattr(intake_pipeline_module, "classify_request", should_not_call)
+    decision, meta = intake_pipeline_module.intake_pipeline.run("hello how")
+    assert decision.status == intake.INVALID
+    assert meta["engine"] == "deterministic"
+
+
 def test_pipeline_keeps_plausible_request_when_model_is_unavailable(monkeypatch):
     monkeypatch.setattr(ai, "is_configured", lambda: True)
 

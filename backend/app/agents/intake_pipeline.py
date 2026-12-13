@@ -17,7 +17,6 @@ from app.services.input_guard import mask_directives
 from app.services.intake import (
     INSUFFICIENT,
     INVALID,
-    VALID,
     IntakeAssessment,
     RequestRejected,
     assess,
@@ -56,7 +55,6 @@ class IntakePipeline:
 
     def run(self, text: str, *, use_ai: bool = True) -> tuple[IntakeAssessment, dict]:
         source = mask_directives(text)
-        assessment = assess(source)
         meta = {
             "engine": "deterministic",
             "model": "deterministic-intake",
@@ -64,27 +62,26 @@ class IntakePipeline:
             "fallback_reason": "",
         }
 
-        # Clear work requests and clear greetings need no model call. Only
-        # ambiguous prose is escalated to the dedicated intake GenAI call.
-        needs_model = (
-            assessment.confidence == "uncertain"
-            and assessment.status == VALID
-            and use_ai
-            and ai.is_configured()
-        )
-        if not needs_model:
-            return assessment, meta
+        # Empty input never needs a model call; reject it deterministically.
+        if not source.strip():
+            return assess(source), meta
 
-        try:
-            assessment = normalise_model_result(classify_request(source))
-            meta["engine"] = "ai"
-            meta["model"] = ai.model_name(review=True)
-        except (ai.AIUnavailable, ValueError, TypeError) as exc:
-            # A provider failure must not turn a plausible request away.
-            meta["fallback_used"] = True
-            meta["fallback_reason"] = str(exc)[:200]
-            assessment = assess(source)
-        return assessment, meta
+        # When AI is available it is the primary classifier for every request.
+        # Deterministic rules are the primary path only when AI is not present,
+        # and the honest fallback when a configured provider fails.
+        if use_ai and ai.is_configured():
+            try:
+                assessment = normalise_model_result(classify_request(source))
+                meta["engine"] = "ai"
+                meta["model"] = ai.model_name(review=True)
+                return assessment, meta
+            except (ai.AIUnavailable, ValueError, TypeError) as exc:
+                # A provider failure must not turn a plausible request away.
+                meta["fallback_used"] = True
+                meta["fallback_reason"] = str(exc)[:200]
+                return assess(source), meta
+
+        return assess(source), meta
 
     def check(self, text: str, *, use_ai: bool = True) -> IntakeAssessment:
         """Run the gate and raise RequestRejected when the text is unusable."""
