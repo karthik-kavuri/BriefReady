@@ -41,12 +41,16 @@ def test_every_registered_feature_has_a_prompt_and_summary():
 
 
 def test_feature_graph_and_prompt_registry_are_one_catalog():
-    """Every orchestrated feature maps to a registered prompt and a real agent."""
+    """Every feature maps to a registered prompt and a real execution owner."""
     assert set(FEATURE_GRAPH) == set(PROMPT_REGISTRY)
     assert set(SYSTEM_PROMPTS) <= set(PROMPT_REGISTRY)
+    serial_pipeline = {"request_intake_validation"}
     for key, node in FEATURE_GRAPH.items():
         assert node.feature_key == key
-        assert node.agent_name in orchestrator._registry, node.agent_name
+        if key in serial_pipeline:
+            assert node.agent_name == "RequestIntakePipeline"
+        else:
+            assert node.agent_name in orchestrator._registry, node.agent_name
         assert get_prompt(key).feature_key == key
 
 
@@ -67,6 +71,25 @@ def test_every_ai_call_resolves_the_registry_instead_of_a_literal():
             assert isinstance(first.func, ast.Name) and first.func.id == "system_prompt_for"
         else:
             assert isinstance(first, ast.Name) and first.id == "SYSTEM_INSTRUCTION"
+
+
+def test_serial_intake_call_resolves_the_registry_prompt():
+    """The separate intake GenAI file must use the central prompt registry."""
+    from app.agents import intake_pipeline
+
+    source = pathlib.Path(intake_pipeline.__file__).read_text()
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "_call_provider"
+    ]
+    assert calls
+    for call in calls:
+        first = call.args[0] if call.args else None
+        assert isinstance(first, ast.Call)
+        assert isinstance(first.func, ast.Name) and first.func.id == "system_prompt_for"
 
 
 def test_ai_calls_resolve_their_registry_prompt(monkeypatch):

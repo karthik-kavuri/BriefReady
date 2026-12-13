@@ -103,30 +103,6 @@ def is_configured() -> bool:
     return bool(key) and settings.ai_enabled
 
 
-INTAKE_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "classification": {"type": "STRING", "enum": ["valid", "insufficient", "invalid"]},
-        "reason": {"type": "STRING"},
-        "suggestion": {"type": "STRING"},
-    },
-    "required": ["classification", "reason", "suggestion"],
-}
-
-
-def classify_request(text: str) -> dict:
-    """Classify intake text as valid, insufficient or invalid project work."""
-    if len(text) > settings.max_ai_input_chars:
-        text = text[: settings.max_ai_input_chars]
-    return _call_provider(
-        system_prompt_for("request_intake_validation"),
-        "Classify this message for project-request intake.\n\n<message>\n" + text + "\n</message>",
-        "request_intake",
-        INTAKE_SCHEMA,
-        max_tokens=300,
-    )
-
-
 def review_for_sharing(kind: str, text: str, source: dict) -> dict:
     schema = {
         "type": "OBJECT",

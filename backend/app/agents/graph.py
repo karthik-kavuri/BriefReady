@@ -25,7 +25,7 @@ class FeatureNode:
 FEATURE_GRAPH: dict[str, FeatureNode] = {
     "request_intake_validation": FeatureNode(
         "request_intake_validation",
-        "RequestIntakeAgent",
+        "RequestIntakePipeline",
         (),
         ExecutionMode.INDEPENDENT,
     ),

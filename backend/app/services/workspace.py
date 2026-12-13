@@ -128,7 +128,18 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
     )).all() if unchanged_reanalyze else []
     # Do not hold SQLite's writer lock during the external model request.
     from app.agents.base import AgentIntent
+    from app.agents.intake_pipeline import intake_pipeline
     from app.agents.orchestrator import orchestrator
+
+    # Serial gate: the intake pipeline must finish before the parallel
+    # orchestrator stages start. A rejection stops the chain here.
+    intake_decision, intake_meta = intake_pipeline.run(text, use_ai=use_ai)
+    if intake_decision.status in {intake_service.INSUFFICIENT, intake_service.INVALID}:
+        raise intake_service.RequestRejected(
+            intake_decision.status,
+            intake_decision.reason,
+            intake_decision.suggestion,
+        )
 
     intent = AgentIntent.REANALYZE_REQUEST if origin == "reanalyze" else AgentIntent.ANALYZE_REQUEST
     try:
@@ -142,17 +153,14 @@ def analyze_request(db: Session, project: Project, text: str, origin: str = "pas
         db.commit()
         raise
 
-    intake_plan = orch_state.intake_plan or {}
-    if intake_plan.get("outcome") == "rejected":
-        raise intake_service.RequestRejected(
-            str(intake_plan.get("classification", intake_service.INVALID)),
-            str(intake_plan.get("reason", "")),
-            str(intake_plan.get("suggestion", "")),
-        )
-
     ex, diag = orch_state.extraction_obj, orch_state.extraction_diag
     diag["agent_run_id"] = _run_row.id
     diag["selected_agents"] = orch_state.selected_agents
+    diag["intake"] = {
+        "classification": intake_decision.status,
+        "engine": intake_meta.get("engine", "deterministic"),
+        "fallback_used": bool(intake_meta.get("fallback_used")),
+    }
 
     db.add(snapshot)
     db.flush()

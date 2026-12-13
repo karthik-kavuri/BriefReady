@@ -66,7 +66,7 @@ system prompt; a static AST test enforces this. The registry lives in
 
 | Feature | Prompt ID | Agent / execution | Model or deterministic tool | Validated output | Destination in the existing UI |
 | --- | --- | --- | --- | --- | --- |
-| Request intake | `request_intake_validation` | `RequestIntakeAgent` (first stage) | deterministic `intake.assess`; AI only for ambiguous prose | `valid`, `insufficient` or `invalid` with client-facing reason | Request form error; no brief is created |
+| Request intake | `request_intake_validation` | separate serial `IntakePipeline` before the orchestrator | deterministic `intake.assess`; dedicated GenAI call only for ambiguous prose | `valid`, `insufficient` or `invalid` with client-facing reason | Request form error; no brief is created |
 | Confirmed requirements | `confirmed_requirements` | `RequirementExtractionAgent` (grouped) | AI structured JSON | `requirements[]` with exact quote, offsets, category | Request, Overview, Brief |
 | Unclear requirements | `unclear_requirements` | `RequirementExtractionAgent` + `QualityReviewAgent` | AI, grouped; bounded second review only for flagged items | `category="unclear"` plus reviewed statement | Request evidence, Clarification, Brief |
 | Excluded / deferred scope | `excluded_requirements` | `RequirementExtractionAgent` | AI, grouped | `category="excluded"` / `intent="defer"` with quote | Request, Requirements, Scope decisions |
@@ -101,20 +101,26 @@ is the allowed "grouped" execution mode, not a second pipeline.
 | Refresh / compare | brief generation → quality guard |
 | Share review | quality review |
 
-Bounds: at most 3 model calls per run, 10 agent steps, and a 120-second provider
-timeout. SQLite rows for a run are written after model calls, so the database
-writer lock is not held while waiting on the provider. Background jobs remain an
-internal execution facility; no job or agent activity is returned to clients.
+Bounds: the serial intake pipeline makes at most one model call before the
+orchestrator starts; the orchestrator itself makes at most 3 model calls per run,
+across 10 agent steps, with a 120-second provider timeout. SQLite rows for a run
+are written after model calls, so the database writer lock is not held while
+waiting on the provider. Background jobs remain an internal execution facility;
+no job or agent activity is returned to clients.
 
 ## Verification
 
 ### Automated tests
 
-`backend/.venv/bin/python -m pytest -q` → **234 passed, 0 failed**, two
+`backend/.venv/bin/python -m pytest -q` → **235 passed, 0 failed**, two
 test-client dependency deprecation warnings. The new tests include:
 
-- prompt-registry completeness, AST enforcement that every AI call uses the
-  registry, and feature-graph/agent consistency;
+- prompt-registry completeness, AST enforcement that every AI call (including
+  the separate serial intake pipeline) uses the registry, and
+  feature-graph/agent consistency;
+- serial intake rejection of greetings, small talk and topics with no
+  analysable work, with no project created and the previous brief preserved on
+  re-edit;
 - validated agent output populating the existing Clarification UI;
 - production analysis bypassing the legacy `extraction.analyze` pipeline;
 - reply-flow traceability through conflict/scope/clarification agents;

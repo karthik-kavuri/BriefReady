@@ -104,8 +104,9 @@ backend/
     agents/
       prompts.py       versioned feature-prompt registry and system resolver
       graph.py         feature dependencies and execution modes
-      specialists.py   intake, extraction, evidence, clarification, conflict,
-                       scope, deliverables, pricing, brief and quality agents
+      intake_pipeline.py  separate serial GenAI intake gate; runs before orchestration
+      specialists.py   extraction, evidence, clarification, conflict, scope,
+                       deliverables, pricing, brief and quality agents
       orchestrator.py  stages, concurrency, validation plans, run persistence
       tools.py         registered deterministic tools
     services/
@@ -120,7 +121,7 @@ backend/
       jobs.py          background analysis runner
       workspace.py     all state transitions, brief composition, conflicts
   alembic/             migrations 0001-0004
-  tests/               234 tests
+  tests/               235 tests
 frontend/
   app/                 dashboard, project list, project workspace
   components/tabs/     overview, request, clarification, responses, costs, brief
@@ -270,7 +271,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-**234 tests pass** (agentic-engine run: 13 Dec 2026). Coverage includes:
+**235 tests pass** (agentic-engine run: 13 Dec 2026). Coverage includes:
 
 - full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
 - request-intake rejection for greetings, small talk and topics with no analysable work, with the previous brief preserved on re-edit;
@@ -341,7 +342,7 @@ The latest code audit and its limits are in [Final audit](docs/FINAL_AUDIT.md). 
 
 The workspace uses a light Bento Intelligence design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor, downloadable PDF brief export, and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
 
-Current results and limits are recorded in [Evaluation](docs/EVALUATION.md), the [agentic engine verification](docs/AGENTIC_ENGINE.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **234 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
+Current results and limits are recorded in [Evaluation](docs/EVALUATION.md), the [agentic engine verification](docs/AGENTIC_ENGINE.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **235 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
 
 The final local audit used http://localhost:3001 with an isolated SQLite database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
 

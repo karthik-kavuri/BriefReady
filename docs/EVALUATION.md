@@ -6,7 +6,7 @@ The development branch `feat/agentic-orchestration` refactors the AI features
 behind one orchestrator and a versioned prompt registry while keeping the Round 2
 UI and deterministic state rules. Current results:
 
-- **234 backend tests passed**, zero failures; TypeScript, ESLint and the
+- **235 backend tests passed**, zero failures; TypeScript, ESLint and the
   optimized Next.js build pass.
 - Request-intake gate verified live: greetings and topic-only text return 422
   before a brief exists, editing to invalid text preserves the previous brief,

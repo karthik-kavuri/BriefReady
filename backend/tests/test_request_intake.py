@@ -1,8 +1,11 @@
 """Request-intake gate: reject greetings and topics with no analysable work."""
 from __future__ import annotations
 
-from app.agents.base import AgentContext, AgentIntent, OrchestratorState
-from app.agents.specialists import RequestIntakeAgent
+from sqlalchemy import func, select
+
+from app.agents import intake_pipeline as intake_pipeline_module
+from app.db import SessionLocal
+from app.models import AgentRun
 from app.services import ai, intake
 
 AMBIGUOUS_PROSE = (
@@ -27,12 +30,17 @@ def test_deterministic_gate_classifies_obvious_cases():
 
 def test_invalid_request_is_rejected_without_creating_a_project(client):
     before = {p["id"] for p in _projects(client)}
+    with SessionLocal() as db:
+        runs_before = db.scalar(select(func.count(AgentRun.id))) or 0
     r = client.post("/api/projects", json={"request_text": "hello how"})
     assert r.status_code == 422
     detail = r.json()["detail"]
     assert "greeting" in detail.lower()
     assert "Describe what you want built" in detail
     assert {p["id"] for p in _projects(client)} == before
+    # The serial gate stops before the orchestrator starts.
+    with SessionLocal() as db:
+        assert (db.scalar(select(func.count(AgentRun.id))) or 0) == runs_before
 
 
 def test_topic_without_work_is_rejected(client):
@@ -78,47 +86,36 @@ def test_model_gate_rejects_ambiguous_prose(client, monkeypatch):
             "suggestion": "Describe the work you need and any deadline.",
         }
 
-    monkeypatch.setattr(ai, "classify_request", classify)
+    monkeypatch.setattr(intake_pipeline_module, "classify_request", classify)
     r = client.post("/api/projects", json={"request_text": AMBIGUOUS_PROSE})
     assert r.status_code == 422
     assert "social message" in r.json()["detail"]
     assert calls == [AMBIGUOUS_PROSE]
 
 
-def test_agent_rejects_model_classification(monkeypatch):
+def test_pipeline_rejects_model_classification(monkeypatch):
     monkeypatch.setattr(ai, "is_configured", lambda: True)
     monkeypatch.setattr(
-        ai, "classify_request",
+        intake_pipeline_module, "classify_request",
         lambda text: {
             "classification": "insufficient",
             "reason": "There is no work to analyse yet.",
             "suggestion": "Name the pages or features you need.",
         },
     )
-    ctx = AgentContext(
-        project_id="p", session_id="s", intent=AgentIntent.ANALYZE_REQUEST,
-        user_input=AMBIGUOUS_PROSE, use_ai=True,
-    )
-    state = OrchestratorState(run_id="r")
-    result = RequestIntakeAgent().execute(None, ctx, state)
-    assert state.intake_plan["outcome"] == "rejected"
-    assert state.intake_plan["classification"] == "insufficient"
-    assert result.llm_calls == 1
+    decision, meta = intake_pipeline_module.intake_pipeline.run(AMBIGUOUS_PROSE)
+    assert decision.status == intake.INSUFFICIENT
+    assert meta["engine"] == "ai"
 
 
-def test_agent_keeps_plausible_request_when_model_is_unavailable(monkeypatch):
+def test_pipeline_keeps_plausible_request_when_model_is_unavailable(monkeypatch):
     monkeypatch.setattr(ai, "is_configured", lambda: True)
 
     def unavailable(text: str) -> dict:
         raise ai.AIUnavailable("provider down")
 
-    monkeypatch.setattr(ai, "classify_request", unavailable)
-    ctx = AgentContext(
-        project_id="p", session_id="s", intent=AgentIntent.ANALYZE_REQUEST,
-        user_input=AMBIGUOUS_PROSE, use_ai=True,
-    )
-    state = OrchestratorState(run_id="r")
-    result = RequestIntakeAgent().execute(None, ctx, state)
-    assert state.intake_plan["outcome"] == "accepted"
-    assert result.fallback_used
-    assert "provider down" in result.fallback_reason
+    monkeypatch.setattr(intake_pipeline_module, "classify_request", unavailable)
+    decision, meta = intake_pipeline_module.intake_pipeline.run(AMBIGUOUS_PROSE)
+    assert decision.status == intake.VALID
+    assert meta["fallback_used"]
+    assert "provider down" in meta["fallback_reason"]
