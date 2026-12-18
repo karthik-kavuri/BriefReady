@@ -54,6 +54,12 @@ Use the [README](README.md) to start the API and frontend. For AI checks, ensure
 
 Example clarification: “I can approve up to INR 10,000. Please check with me before exceeding that cap.”
 
+## Northstar login demo follow-up
+
+- The complete backend suite passed **379 tests** after adding demo isolation and expiry coverage. The frontend production build, standalone TypeScript and lint checks passed.
+- Production-build browser checks opened both login buttons, used the public credentials manually, switched roles in the same browser, verified separate copies across browser profiles, and downloaded the preapproved Northstar brief.
+- The demo reuses the production verification scenario with an open title-search practice question. [Demo login and client screenshots](output/round3-final/demo).
+
 ## Remaining release checks
 
 The public Round 3 application is available with normal signup. The documented judge credentials are for the local fixture. Confirm affiliation before submission, as the source document labels it unverified. Physical device, accessibility, broad semantic accuracy and production operational validation remain open.

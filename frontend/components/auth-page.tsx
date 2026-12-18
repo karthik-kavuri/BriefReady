@@ -55,6 +55,14 @@ export function AuthPage({ role, mode }: { role: "freelancer" | "client"; mode: 
     });
   };
 
+  const openDemo = () => {
+    void action.run(async () => {
+      await call(`/account/${role}/demo`, "POST");
+      broadcastWorkspaceChange();
+      router.replace(destination);
+    });
+  };
+
   if (checkingSession) return <main className="br-auth-loading" aria-live="polite">Checking account…</main>;
 
   return <main className="br-auth-page" id="main">
@@ -111,6 +119,12 @@ export function AuthPage({ role, mode }: { role: "freelancer" | "client"; mode: 
             {signup ? "Create account" : "Sign in"}
           </Button>
         </form>
+        {!signup && <div className="mt-4 space-y-2">
+          <Button type="button" variant="secondary" size="lg" className="w-full" disabled={action.busy} onClick={openDemo}>
+            Use demo account
+          </Button>
+          <p className="text-center text-xs text-muted">Explore your own copy of the Northstar Bookshop project.</p>
+        </div>}
         <p className="br-auth-switch">{signup ? "Already have an account?" : "New to BriefReady?"}{" "}
           <Link href={`/${role}/${signup ? "login" : "signup"}`}>{signup ? "Sign in" : "Create an account"}</Link>
         </p>

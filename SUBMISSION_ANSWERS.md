@@ -4,7 +4,7 @@
 
 https://briefready-workspace.vercel.app/
 
-The public Round 3 deployment was verified on 19 December 2026. Vercel serves frontend revision `617228f` and Railway serves API revision `7497ea8`. Use the hosted site or the local walkthrough in the README.
+The public Round 3 deployment was verified on 19 December 2026. Vercel serves frontend revision `617228f` and Railway serves API revision `7497ea8`. On either hosted login page, choose **Use demo account** to open a private copy of the same Northstar Bookshop project shown in the PDF. The README provides manual credentials and the judging walkthrough.
 
 ## 2. Final source-code repository
 

@@ -32,7 +32,12 @@ def active_account(request: Request, db: Session) -> FreelancerAccount | None:
     expires = login.expires_at if login.expires_at.tzinfo else login.expires_at.replace(tzinfo=timezone.utc)
     if expires <= datetime.now(timezone.utc):
         return None
-    return db.get(FreelancerAccount, login.account_id)
+    account = db.get(FreelancerAccount, login.account_id)
+    if account and account.is_demo:
+        demo_expiry = account.demo_expires_at
+        if not demo_expiry or (demo_expiry if demo_expiry.tzinfo else demo_expiry.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc):
+            return None
+    return account
 
 
 def require_account_role(request: Request, db: Session, role: str) -> FreelancerAccount:

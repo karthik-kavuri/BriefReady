@@ -96,24 +96,25 @@ ADAPTION_MODEL=glm-5.3-flash
 
 Adaption is the default; set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL` to opt into Gemini. Optional review-model overrides and timeout settings are listed in [backend/.env.example](backend/.env.example). Restart the API after editing settings. With no key or `AI_ENABLED=false`, supported deterministic paths remain available. AI-backed suggestions need a provider. Set `AI_REQUIRED=true` for a real-provider acceptance run so unavailable AI cannot count as a pass. Keep project content and credentials off shared logs.
 
-### Isolated local judge accounts
+### Use demo account
 
-Stop your local backend, then run these commands from `backend/` in the active virtual environment. They target a disposable local database. Reuse the same Fernet key in `.env` on subsequent runs.
+On the [Freelancer Login](https://briefready-workspace.vercel.app/freelancer/login) or [Client Login](https://briefready-workspace.vercel.app/client/login) page, choose **Use demo account**. If you prefer the sign-in form, use the matching public demo credentials.
 
-```bash
-export ENVIRONMENT=development DATABASE_URL=sqlite:////tmp/briefready-auth-test.db
-export AI_ENABLED=false AI_REQUIRED=false COOKIE_SECURE=false
-python scripts/auth/seed_test_accounts.py
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-| Entry | Email | Password |
+| Workspace | Email | Demo password |
 | --- | --- | --- |
-| Freelancer Login | `freelancer.test@briefready.local` | `BriefReady-Freelancer-2026!` |
-| Client Login | `client.test@briefready.local` | `BriefReady-Client-2026!` |
-| Add Project | Token `briefready-local-test-token-2026` | `BriefReady-Project-2026!` |
+| Freelancer | `freelancer@demo.briefready.test` | `NorthstarDemo!` |
+| Client | `client@demo.briefready.test` | `NorthstarDemo!` |
 
-The accounts use normal login and the seeded client already has one connection. To practice connecting, remove it from client settings, then select **Add Project** and enter the sample credentials. The isolated fixture tests account login and project access. For the full AI demonstration, enable your provider, start another project, and paste the bookshop request in [the testing report](TESTING_REPORT.md#replay). Use separate browser profiles for freelancer and client.
+These credentials open a private, editable Northstar Bookshop copy in your browser for two hours. Sign out before choosing the other role **in the same browser** to revisit the same copy. A different browser profile starts a fresh copy. The client is already connected with project-lead permissions. The freelancer’s member list also shows the limited Catalogue Reviewer membership. Local demo access uses the same flow and requires the configured `COLLABORATION_KEY`.
+
+To follow the [PDF walkthrough](output/round3-final/BriefReady_Round3_Final_Product.pdf):
+
+1. In the freelancer workspace, open **Northstar Bookshop**. Review the original catalogue request and excluded online payments under **Client Request**.
+2. In **Budget & Costs**, confirm the INR 10,000 client cap, INR 22,000 estimate and INR 12,000 gap. Open **Project Planner** for the recorded 15% progress and plan history.
+3. Sign out and choose **Use demo account** on the client login page. The previously answered budget and Vercel hosting questions are visible. Try the open title-search question to see how suggestions and answers work. The sample brief includes its approval and revision history and can be downloaded as a PDF.
+4. To practice undo, propose a new budget by editing the client’s answered budget question, then open **Project Group → My Activity**. Review and undo the pending amendment. Use group chat to leave a message, then return to the freelancer role to see the same project.
+
+The demo uses the verified synthetic project snapshot. Opening it does not incur an AI generation call. New AI-assisted actions use the configured provider when available. For an empty-project exercise, create a normal account or follow the [replay instructions](TESTING_REPORT.md#replay).
 
 ### Checks and troubleshooting
 
@@ -128,7 +129,7 @@ npm run lint
 npm run start
 ```
 
-The production build, standalone types, and lint passed. The backend run had **377 passing tests**. See [the testing report](TESTING_REPORT.md) for real-provider, browser, and hosted evidence.
+The production build, standalone types, and lint passed. The backend run with the demo had **379 passing tests**. See [the testing report](TESTING_REPORT.md) for real-provider, browser, and hosted evidence.
 
 - **401 or no workspaces**. Sign in again through the correct role and hostname. A password change revokes other sessions.
 - **403 or missing client features**. Verify the account’s role, the project membership, and the required section permissions.

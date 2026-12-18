@@ -21,6 +21,7 @@ OUT = ROOT / "output" / "round3-final"
 CAPTURES = OUT / "screenshots"
 AUDIT = ROOT / "output" / "two-account-audit"
 LIVE = OUT / "live-verification"
+DEMO = OUT / "demo"
 LOGO = ROOT / "frontend" / "public" / "briefready-logo.png"
 SITE = "https://briefready-workspace.vercel.app/"
 REPO = "https://github.com/karthik-kavuri/BriefReady"
@@ -115,7 +116,9 @@ def image(path, x, y, width, height, cover=False):
 
 
 def shot(file, caption, y, height, x=M, width=CW, fallback=None):
-    path = LIVE / file.removeprefix("live/") if file.startswith("live/") else CAPTURES / file
+    directory, separator, name = file.partition("/")
+    source = {"live": LIVE, "demo": DEMO}.get(directory, CAPTURES)
+    path = source / (name if separator else file)
     if not path.exists() and fallback:
         path = fallback
     if not path.exists():
@@ -378,7 +381,7 @@ finish()
 start("Reliability evidence", "What we verified",
       "The local regression run and the production walkthrough exercised the same Round 3 features. Hosted evidence is identified separately.")
 fact_grid([
-    ("377 backend tests", "Passed in 74.79 seconds. Two dependency deprecation warnings. Covers evidence, permissions, revisions and retries."),
+    ("379 backend tests", "Passed in 62.44 seconds. Covers evidence, permissions, revisions, retries and demo isolation."),
     ("Frontend verification", "Production build passed. Standalone TypeScript and ESLint checks passed."),
     ("Real provider", "Live required-AI Northstar intake, brief and plan settled in 49 seconds. Local provider checks identified GLM-5.3 Flash."),
     ("Browser and role checks", "One freelancer and two clients verified live permissions, suggestions, budget sync, the PDF and exact-revision approval."),
@@ -408,7 +411,7 @@ finish()
 
 start("Supporting evidence", "Access and collaboration views",
       "The account entry screen and the member permission editor represent separate layers of access. Chat and activity capture participation after connection.")
-shot("02-freelancer-login.png", "Role-specific sign-in from the public entry flow.", 176, 298)
+shot("demo/01-freelancer-demo-entry.png", "Use demo account opens the Northstar Bookshop freelancer workspace.", 176, 298)
 shot("12-member-permissions.png", "Reviewer membership shows brief and progress permissions only.", 516, 296,
      fallback=ROOT / "output" / "round3-evidence" / "add-member-desktop.png")
 finish()
@@ -438,9 +441,9 @@ fact_grid([
 ], 175)
 label("EXPERIENCE THE PRODUCT", M, 390)
 prose_list([
-    ("1  Open the public site", "Open the live site to create accounts for each role. The README documents dedicated local test accounts and exact setup steps."),
-    ("2  Follow Northstar", "Create or inspect a sample project, submit the client’s cap, and compare Clarifications, Budget & Costs, Project Brief and Project Planner."),
-    ("3  Review the collaboration evidence", "Connect a collaborator and reviewer with different permissions. Approve a shared brief, then preview an eligible personal reversal."),
+    ("1  Open the public site", "Open the live site and choose Use demo account on either login page. The README lists demo credentials and the matching steps."),
+    ("2  Follow Northstar", "Open the Northstar demo and compare its INR 10,000 cap, INR 22,000 estimate, shared brief and implementation plan."),
+    ("3  Review the collaboration evidence", "Sign out and enter the other demo role in the same browser. Try the open title-search clarification, group chat or an eligible personal reversal."),
 ], M, 423, CW, 70)
 table([
     ("Completeness / 25", "Role and feature coverage, workflow and product screenshots."),

@@ -4,6 +4,7 @@ from secrets import token_urlsafe
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from hmac import compare_digest
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +15,7 @@ from app.collaboration_models import ClientConnection
 from app.config import settings
 from app.db import get_db
 from app.ratelimit import limit
-from app.services import collaboration as c
+from app.services import collaboration as c, demo
 from app.session import ACCOUNT_COOKIE, COOKIE, active_account, signup_session
 
 router = APIRouter(prefix="/account")
@@ -53,7 +54,8 @@ class PasswordUpdate(BaseModel):
 
 
 def account_payload(account):
-    return {"id": account.id, "email": account.email or "", "role": account.role,
+    email = demo.EMAILS[account.role] if account.is_demo else account.email or ""
+    return {"id": account.id, "email": email, "role": account.role,
             "username": account.username, "name": account.display_name}
 
 
@@ -78,11 +80,14 @@ def claim_guest_connections(db, account, request):
 
 def create_login(db, account, request, response):
     token = token_urlsafe(36)
-    db.add(FreelancerLogin(token_hash=c.digest(token), account_id=account.id, expires_at=c.session_expiry()))
-    claim_guest_connections(db, account, request)
+    expires = account.demo_expires_at if account.is_demo else c.session_expiry()
+    db.add(FreelancerLogin(token_hash=c.digest(token), account_id=account.id, expires_at=expires))
+    if not account.is_demo:
+        claim_guest_connections(db, account, request)
     db.commit()
     response.delete_cookie(COOKIE, secure=settings.cookie_secure, httponly=True, samesite="lax", path="/")
-    response.set_cookie(ACCOUNT_COOKIE, token, max_age=SESSION_DAYS * 86400,
+    max_age = int(demo.LIFETIME.total_seconds()) if account.is_demo else SESSION_DAYS * 86400
+    response.set_cookie(ACCOUNT_COOKIE, token, max_age=max_age,
                         secure=settings.cookie_secure, httponly=True, samesite="lax", path="/")
     return {"account": account_payload(account)}
 
@@ -94,6 +99,8 @@ def _validate_signup(body: Signup) -> tuple[str, str]:
         raise HTTPException(422, "Enter your full name.")
     if not EMAIL_PATTERN.fullmatch(email):
         raise HTTPException(422, "Enter a valid email address.")
+    if email.endswith(demo.DOMAIN):
+        raise HTTPException(422, "This address is reserved for BriefReady demos. Use your own email to sign up.")
     if body.password != body.confirm_password:
         raise HTTPException(422, "Passwords do not match.")
     return name, email
@@ -137,6 +144,10 @@ def _login(role: Workspace, body: Login, request: Request, response: Response, d
     limit(request, "owner_credentials", 8)
     if body.email:
         email = body.email.strip().casefold()
+        if email == demo.EMAILS[role]:
+            if not compare_digest(body.password.encode(), demo.PASSWORD.encode()):
+                raise HTTPException(401, "Incorrect email or password.")
+            return _demo_login(role, request, response, db)
         account = db.scalar(select(FreelancerAccount).where(FreelancerAccount.email == email)) if EMAIL_PATTERN.fullmatch(email) else None
     else:
         username = body.username.strip().casefold()
@@ -161,6 +172,23 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
 def workspace_login(role: Workspace, body: Login, request: Request, response: Response,
                     db: Session = Depends(get_db)):
     return _login(role, body, request, response, db)
+
+
+def _demo_login(role: Workspace, request: Request, response: Response, db: Session):
+    limit(request, "demo_login", 8)
+    active = active_account(request, db)
+    if active:
+        if active.is_demo and active.role == role:
+            return {"account": account_payload(active)}
+        raise HTTPException(409, "Sign out of your current account before opening a demo.")
+    if not settings.collaboration_key:
+        raise HTTPException(503, "The demo is temporarily unavailable.")
+    return create_login(db, demo.account_for_browser(db, request, response, role), request, response)
+
+
+@router.post("/{role}/demo")
+def workspace_demo(role: Workspace, request: Request, response: Response, db: Session = Depends(get_db)):
+    return _demo_login(role, request, response, db)
 
 
 @router.patch("")
