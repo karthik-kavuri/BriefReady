@@ -25,13 +25,13 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
   const [loggingOut, setLoggingOut] = React.useState(false);
   const [logoutError, setLogoutError] = React.useState("");
   const compact = collapsed && isDesktop;
-  const routeProjectId = pathname.match(/^\/clients\/([^/]+)(?:\/|$)/)?.[1];
-  const projectId = routeProjectId ?? (pathname === "/account" ? accountProjectId ?? undefined : undefined);
   const isAccount = pathname === "/account";
   const isConnectionForm = pathname === "/clients/connect";
+  const routeProjectId = isConnectionForm ? undefined : pathname.match(/^\/clients\/([^/]+)(?:\/|$)/)?.[1];
+  const projectId = routeProjectId ?? (isAccount ? accountProjectId ?? undefined : undefined);
   const projectResource = useResource<SharedProject>(
-    projectId && !isConnectionForm ? `/collaboration/client/${projectId}/project` : null);
-  const listResource = useResource<{ projects: Connection[] }>(projectId ? null : "/client/projects");
+    projectId ? `/collaboration/client/${projectId}/project` : null);
+  const listResource = useResource<{ projects: Connection[] }>(projectId || isConnectionForm ? null : "/client/projects");
   const project = projectResource.data;
   const section = projectId && !isAccount ? pathname.slice(`/clients/${projectId}`.length).split("/").filter(Boolean) : [];
   const tab = section[0] ?? "";
