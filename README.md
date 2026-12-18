@@ -8,7 +8,7 @@ BriefReady gives freelancers and small teams one place to clarify requirements, 
 
 [Hosted application](https://briefready-workspace.vercel.app/) · [Source repository](https://github.com/karthik-kavuri/BriefReady) · [Round 3 product PDF](output/round3-final/BriefReady_Round3_Final_Product.pdf) · [Submission bundle](output/round3-final/BriefReady_Round3_Submission_Pack.zip) · [Testing report](TESTING_REPORT.md) · [Submission answers](SUBMISSION_ANSWERS.md)
 
-The public service and GitHub main were reachable on 18 December 2026 and pointed to release `4af0148`. The Round 3 workflow and screenshots describe the newer local checkout. Use the local walkthrough below to try that build.
+Round 3 is live on Vercel and Railway. The release run on 19 December 2026 used frontend revision `617228f` and backend revision `7497ea8`. See the [live verification record](output/round3-final/live-verification/REPORT.md) for the production walkthrough and retry evidence.
 
 ## Workspaces
 
@@ -52,7 +52,7 @@ The orchestrator routes intake, extraction, question generation and replies, pla
 
 ## Run the local build
 
-Prerequisites are Git, Python 3.13, Node.js with npm, and two terminals. The verification environment used Node 26.0.0 and npm 11.12.1. For the exact Round 3 build, extract the submission bundle and work from its root. The public repository link is the hosted baseline until Round 3 is published. Run the backend from `backend/` so its settings and local SQLite path resolve there.
+Prerequisites are Git, Python 3.13, Node.js with npm, and two terminals. The verification environment used Node 26.0.0 and npm 11.12.1. Clone the public repository or extract the submission bundle, then work from the checkout root. Run the backend from `backend/` so its settings and local SQLite path resolve there.
 
 ```bash
 cd backend
@@ -138,6 +138,6 @@ The production build, standalone types, and lint passed. The backend run had **3
 
 ## Limits and next steps
 
-External provider availability and ambiguous input affect AI performance. Suggestions can be withheld or retried. Estimates are editable planning figures. Account recovery and email verification, distributed processing and load testing, disaster recovery drills, and formal accessibility or usability studies remain future work. The roadmap starts with release parity and recovery, then adds dependency visualization, acceptance-test traceability, and saved budget scenarios.
+External provider availability and ambiguous input affect AI performance. Suggestions can be withheld or retried. Estimates are editable planning figures. Account recovery and email verification, distributed processing and load testing, disaster recovery drills, and formal accessibility or usability studies remain future work. The roadmap starts with retry guidance and recovery, then adds dependency visualization, acceptance-test traceability, and saved budget scenarios.
 
 **Team Nexus · Kavuri Karthik · Solo participant · TryHackingMe Hackathon by We Code Coders.** The intake document identifies IIITDM Kancheepuram and labels the affiliation unverified. Karthik supplied product direction and requirements; Antigravity, Codex, and ChatGPT assisted development and documentation. [Attribution](docs/ATTRIBUTION.md) · [Historical Round 2 report](docs/ROUND2_REPORT.md)

@@ -11,6 +11,6 @@ python -m pip install reportlab Pillow
 python scripts/generate_round3_submission.py
 ```
 
-The output is `output/round3-final/BriefReady_Round3_Final_Product.pdf`. The screenshots are high-resolution PNGs in the adjacent `screenshots/` directory. They use synthetic identities and omit credential reveal pages. The older Northstar audit screenshots preserved for the approval and reversal sequence use the same synthetic scenario. Public checks refer to a separate deployment revision.
+The output is `output/round3-final/BriefReady_Round3_Final_Product.pdf`. The local screenshots are in the adjacent `screenshots/` directory, and production captures are in `live-verification/`. They use synthetic identities and omit credential reveal pages. The older Northstar audit screenshots preserved for the approval and reversal sequence use the same synthetic scenario. The production verification report identifies both deployed revisions.
 
 The QA directory includes the local regression and build logs, proof of the migration, an exported project brief, and a rendering of every report page. `TESTING_REPORT.md` describes the scope and limitations of each verification run.

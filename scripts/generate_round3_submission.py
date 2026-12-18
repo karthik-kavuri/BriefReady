@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output" / "round3-final"
 CAPTURES = OUT / "screenshots"
 AUDIT = ROOT / "output" / "two-account-audit"
+LIVE = OUT / "live-verification"
 LOGO = ROOT / "frontend" / "public" / "briefready-logo.png"
 SITE = "https://briefready-workspace.vercel.app/"
 REPO = "https://github.com/karthik-kavuri/BriefReady"
@@ -114,7 +115,7 @@ def image(path, x, y, width, height, cover=False):
 
 
 def shot(file, caption, y, height, x=M, width=CW, fallback=None):
-    path = CAPTURES / file
+    path = LIVE / file.removeprefix("live/") if file.startswith("live/") else CAPTURES / file
     if not path.exists() and fallback:
         path = fallback
     if not path.exists():
@@ -200,9 +201,9 @@ rectangle(M, 584, CW, 180, HexColor("#35376A"), 13)
 label("PROJECT LINKS", M + 20, 606, HexColor("#CACCFF"))
 link("Live site  /  briefready-workspace.vercel.app", SITE, M + 20, 632, color=white)
 link("Source code  /  github.com/karthik-kavuri/BriefReady", REPO, M + 20, 664, color=white)
-plain("The hosted release is older than the local Round 3 build shown throughout this report.",
+plain("Round 3 is live. Vercel frontend 617228f · Railway API 7497ea8.",
       M + 20, 710, CW - 40, size=11, color=white)
-plain("18 DECEMBER 2026", M, 832, size=10, color=HexColor("#CACCFF"), bold=True)
+plain("19 DECEMBER 2026", M, 832, size=10, color=HexColor("#CACCFF"), bold=True)
 c.bookmarkPage("p1")
 c.addOutlineEntry("Cover", "p1")
 finish()
@@ -223,7 +224,7 @@ fact_grid([
     ("One working record", "Requirements, estimates, the brief and the plan share the currently accepted evidence."),
     ("An auditable history", "Prior versions, approvals and eligible reversals preserve who changed what and when."),
 ], 419)
-shot("01-landing.png", "Actual local landing page with separate freelancer and client entry points.", 613, 198)
+shot("01-landing.png", "Round 3 landing page with separate freelancer and client entry points.", 613, 198)
 finish()
 
 start("Product workflow", "From request to delivery",
@@ -272,7 +273,7 @@ fact_grid([
     ("Implemented", "Role-specific signup and login, account-owned projects, session persistence, and name or password edits."),
     ("User benefit", "Projects and client connections follow the account across browser sessions and devices using the same server."),
     ("Verified", "Separate local browser sessions tested isolation, return visits and password-change invalidation."),
-    ("Remaining", "The hosted architecture is reachable on an older release. Password recovery, email verification and recovery drills remain future work."),
+    ("Remaining", "Password recovery, email verification and restoration drills remain future work."),
 ], 560)
 finish()
 
@@ -290,9 +291,9 @@ finish()
 
 start("Collaboration evidence", "Answers, briefs and approvals",
       "Client drafts use permission-filtered context. Selecting a suggestion fills the editable answer; the client submits it explicitly. Approvals are tied to a brief revision.")
-shot("07-clarification-suggestions.png", "A client reviews context-aware answer alternatives. Technical and approval-dependent suggestions are labeled.", 176, 311,
+shot("live/01-client-ai-suggestions.png", "On the live site, a client reviews a suggested answer and can edit it before submitting.", 176, 311,
      fallback=ROOT / "output" / "suggestion-verification" / "owner-suggestions-desktop.png")
-shot("16-client-approvals.png", "The freelancer can see the recorded client approval in the Project Brief.", 526, 271,
+shot("live/06-freelancer-approval.png", "The live freelancer workspace confirms approval of the exact shared brief revision.", 526, 271,
      fallback=AUDIT / "07-freelancer-client-approvals.png")
 finish()
 
@@ -304,7 +305,7 @@ fact_grid([
     ("Brief and plan", "Refreshed with the agreed evidence. The client could download and approve the updated document."),
     ("Later amendment", "A proposed lower cap remained pending and could be undone by the client without rewriting the prior approval."),
 ], 175)
-shot("08-budget.png", "Budget & Costs gives the freelancer the approved cap, itemized estimate and visible budget gap.", 376, 392,
+shot("live/03-freelancer-budget.png", "Live Budget & Costs shows the approved cap, itemized estimate and budget gap.", 376, 392,
      fallback=AUDIT / "04-budget.png")
 finish()
 
@@ -375,18 +376,18 @@ plain("The product shows the consequence of a decision across the brief, estimat
 finish()
 
 start("Reliability evidence", "What we verified",
-      "The public link and source repository were reachable. The product evidence below comes from the newer local checkout, including a production frontend build.")
+      "The local regression run and the production walkthrough exercised the same Round 3 features. Hosted evidence is identified separately.")
 fact_grid([
     ("377 backend tests", "Passed in 74.79 seconds. Two dependency deprecation warnings. Covers evidence, permissions, revisions and retries."),
     ("Frontend verification", "Production build passed. Standalone TypeScript and ESLint checks passed."),
-    ("Real provider", "Adaption GLM-5.3 Flash with required AI. Fresh Northstar intake, brief and planner settled in about 43 seconds."),
-    ("Browser and role checks", "Separate Chrome contexts verified login, project isolation, client grants, sharing, plan sync and approval."),
+    ("Real provider", "Live required-AI Northstar intake, brief and plan settled in 49 seconds. Local provider checks identified GLM-5.3 Flash."),
+    ("Browser and role checks", "One freelancer and two clients verified live permissions, suggestions, budget sync, the PDF and exact-revision approval."),
 ], 175)
 table([
     ("Invalid and empty inputs", "Validated on the backend. Blank/non-project requests, invalid credentials and unsupported quotes have regression coverage."),
     ("Concurrent updates and retries", "Tests cover duplicate actions, idempotent cursors and stale writes. No production load test was performed."),
-    ("Partial brief update", "A real AI revision dropped confirmed items. The service retried from full evidence and applied the same checks."),
-    ("Hosted availability", "Vercel and Railway returned HTTP 200. API release and public main resolved to 4af0148 at verification."),
+    ("Partial brief update", "Local evidence coverage failed and used a full-evidence retry. The live brief refresh also needed its saved-operation retry."),
+    ("Hosted availability", "Vercel released frontend 617228f. Railway health returned 7497ea8, with the same backend code as the frontend patch."),
 ], 378, [183, 433], 67, ("Coverage", "Evidence or result"))
 plain("Earlier suggestion evaluation (17 Dec): six endpoints passed with a 23.26 s median, plus three state-change cases. It used real AI on an earlier local revision. These measurements are not a new release benchmark.",
       M, 723, size=11, color=MUTED)
@@ -430,14 +431,14 @@ finish()
 start("Roadmap and judge walkthrough", "What ships next",
       "The roadmap below separates planned work from verified functionality. The same package contains setup steps, submission answers and detailed test evidence.")
 fact_grid([
-    ("Current limits", "Provider availability and review latency vary. Planning rates are editable estimates. Release parity and physical-device validation remain open."),
-    ("Near term", "Align frontend and API releases. Verify judge access on the deployed version and rehearse database backup and restoration."),
+    ("Current limits", "Provider availability and review latency vary. Planning rates are editable estimates. Physical-device and operational load testing remain open."),
+    ("Near term", "Rehearse database recovery, study provider retry frequency and improve the first-run judge walkthrough."),
     ("Medium term", "Add account recovery and email verification; run accessibility checks, usability sessions and operational concurrency testing."),
     ("Long term", "Visualize dependencies, trace acceptance tests to approved requirements and save alternate budget/scope scenarios."),
 ], 175)
 label("EXPERIENCE THE PRODUCT", M, 390)
 prose_list([
-    ("1  Open the public site", "The hosted link serves the older reachable release. The README explains how to run the verified local checkout and log in with dedicated synthetic accounts."),
+    ("1  Open the public site", "Open the live site to create accounts for each role. The README documents dedicated local test accounts and exact setup steps."),
     ("2  Follow Northstar", "Create or inspect a sample project, submit the client’s cap, and compare Clarifications, Budget & Costs, Project Brief and Project Planner."),
     ("3  Review the collaboration evidence", "Connect a collaborator and reviewer with different permissions. Approve a shared brief, then preview an eligible personal reversal."),
 ], M, 423, CW, 70)

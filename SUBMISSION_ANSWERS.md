@@ -4,13 +4,13 @@
 
 https://briefready-workspace.vercel.app/
 
-The public deployment was reachable on 18 December 2026 and its API reported release `4af0148`. The submission PDF and verification describe the newer local Round 3 checkout. The README includes the local judge walkthrough.
+The public Round 3 deployment was verified on 19 December 2026. Vercel serves frontend revision `617228f` and Railway serves API revision `7497ea8`. Use the hosted site or the local walkthrough in the README.
 
 ## 2. Final source-code repository
 
 https://github.com/karthik-kavuri/BriefReady
 
-The public repository was reachable. The verified Round 3 changes and submission package are in the local checkout at preparation time.
+The public `main` branch includes the Round 3 application and submission materials.
 
 ## 3. Final product PDF
 
@@ -49,7 +49,7 @@ The AI-powered planner turns scope into editable phases, tasks, subtasks and del
 
 ## 7. Testing
 
-377 backend regressions passed; the production build, standalone TypeScript check and lint passed. Local browser trials tested role isolation, permissions, clarification, budget updates, brief/PDF, plan sync, approvals and reversal. Actual configured Adaption generated the Northstar brief and plan; see the testing report for which checks used mocks, real AI, local Chrome or public HTTP checks. Hosted reachability passed on its older release. The full Round 3 hosted workflow remains pending.
+377 backend regressions passed; the production build, standalone TypeScript check and lint passed. Local browser trials tested role isolation, permissions, clarification, budget updates, brief/PDF, plan sync, approvals and reversal. Actual configured Adaption generated the Northstar brief and plan; see the testing report for which checks used mocks, real AI, local Chrome or public HTTP checks. The [live release verification](output/round3-final/live-verification/REPORT.md) records the separately verified Vercel and Railway workflow.
 
 ## 8. Changes from the original proposal
 
@@ -57,7 +57,7 @@ Dedicated role-specific sign-in replaced guest workspace access to support durab
 
 ## 9. Known limitations and unfinished features
 
-Provider timeouts, rate limits and evidence-validation rejections can delay recommendations. Estimates are editable planning figures. Account recovery, email verification, broad provider-accuracy measurement, accessibility studies, disaster recovery and load testing are unfinished. The public release is behind the verified local check. The institution named in the source intake is pending confirmation.
+Provider timeouts, rate limits and evidence-validation rejections can delay recommendations. Estimates are editable planning figures. Account recovery, email verification, broad provider-accuracy measurement, accessibility studies, disaster recovery and load testing are unfinished. The institution named in the source intake is pending confirmation.
 
 ## 10. Roadmap
 

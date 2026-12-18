@@ -1,6 +1,6 @@
 # BriefReady Round 3 testing report
 
-**18 December 2026 · Team Nexus · Local Round 3 checkout**
+**19 December 2026 · Team Nexus · Round 3 release**
 
 ## Release evidence
 
@@ -12,9 +12,9 @@
 | Configured AI | **Adaption / GLM-5.3 Flash** | Required-provider local replay, using synthetic content. The fresh Northstar intake, exhibit brief and automatic planner settled in approximately 43 seconds together. |
 | Fresh setup | **Passed** | Clean frontend `npm ci` installed 510 packages; a fresh, isolated SQLite file migrated to `0021_project_section_read_state` using the README command. |
 | Account and project seed | **Passed** | Both documented logins, project dashboard access and project credential verification on an isolated database using normal authentication APIs. |
-| Hosted reachability | **Passed** | Vercel landing page, Vercel-proxied health and direct Railway health returned HTTP 200. Both health routes reported `4af0148`, also the public GitHub main tip at the time. |
+| Hosted reachability | **Passed** | Vercel serves the frontend with revision metadata `617228f`. Both API health routes report `7497ea8`. GitHub contains both deployed revisions. |
 
-Logs are in [output/round3-final/qa](output/round3-final/qa). The application checkout includes local Round 3 changes. Hosted checks cover reachability and release identification. The hosted Round 3 scenario and hosted judge credentials remain unverified.
+Local logs are in [output/round3-final/qa](output/round3-final/qa). The [live verification report](output/round3-final/live-verification/REPORT.md) records the production workflow. The synthetic credentials in README are for the isolated local fixture.
 
 ## What was exercised
 
@@ -56,4 +56,4 @@ Example clarification: “I can approve up to INR 10,000. Please check with me b
 
 ## Remaining release checks
 
-Deploy and verify the same frontend and backend revision only after approval to release. Register and verify judge accounts on that environment if needed. Confirm affiliation before submission, as the source document labels it unverified. Physical device, accessibility, broad semantic accuracy and production operational validation remain open.
+The public Round 3 application is available with normal signup. The documented judge credentials are for the local fixture. Confirm affiliation before submission, as the source document labels it unverified. Physical device, accessibility, broad semantic accuracy and production operational validation remain open.
