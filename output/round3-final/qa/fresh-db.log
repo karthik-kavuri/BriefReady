@@ -1,0 +1,24 @@
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, Initial BriefReady schema.
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_response_evidence, Retain response analysis and actual scope cost deltas.
+INFO  [alembic.runtime.migration] Running upgrade 0002_response_evidence -> 0003_analysis_jobs, Add analysis_jobs table for background AI processing.
+INFO  [alembic.runtime.migration] Running upgrade 0003_analysis_jobs -> 0004_agent_runs, Add agent_runs and agent_steps tables for multi-agent execution history.
+INFO  [alembic.runtime.migration] Running upgrade 0004_agent_runs -> 0005_project_planning, Store project currency and implementation plans.
+INFO  [alembic.runtime.migration] Running upgrade 0005_project_planning -> 0006_archive_scope_prices, Preserve prices for removed scope without offering them for optimization.
+INFO  [alembic.runtime.migration] Running upgrade 0006_archive_scope_prices -> 0007_collaboration, Add project collaboration without rewriting existing projects.
+INFO  [alembic.runtime.migration] Running upgrade 0007_collaboration -> 0008_freelancer_accounts, Add optional sign-in for a freelancer's existing project ownership.
+INFO  [alembic.runtime.migration] Running upgrade 0008_freelancer_accounts -> 0009_plan_revisions, Store immutable implementation plan revisions.
+INFO  [alembic.runtime.migration] Running upgrade 0009_plan_revisions -> 0010_project_group_setup, Require explicit setup of new project groups.
+INFO  [alembic.runtime.migration] Running upgrade 0010_project_group_setup -> 0011_message_interactions, Retain the legacy message migration identifier used by existing databases.
+INFO  [alembic.runtime.migration] Running upgrade 0011_message_interactions -> 0012_project_revisions, Persist project content revisions.
+INFO  [alembic.runtime.migration] Running upgrade 0012_project_revisions -> 0012_message_visibility, Scope group messages to their corresponding activity permission.
+INFO  [alembic.runtime.migration] Running upgrade 0012_message_visibility -> 0013_published_documents, Store exact rich documents in immutable publications.
+INFO  [alembic.runtime.migration] Running upgrade 0013_published_documents -> 0014_question_sharing, Add explicit freelancer sharing state to clarification questions.
+INFO  [alembic.runtime.migration] Running upgrade 0014_question_sharing -> 0015_evidence_suggestions, Persist suggestion provenance, audience boundaries and review outcomes.
+INFO  [alembic.runtime.migration] Running upgrade 0015_evidence_suggestions -> 0016_unified_accounts, Add email accounts and account-persistent client connections.
+INFO  [alembic.runtime.migration] Running upgrade 0016_unified_accounts -> 0017_account_workspace_roles, Separate freelancer and client authentication roles.
+INFO  [alembic.runtime.migration] Running upgrade 0017_account_workspace_roles -> 0018_question_recipients, Allow clarification questions to be shared with selected clients.
+INFO  [alembic.runtime.migration] Running upgrade 0018_question_recipients -> 0019_unified_live_brief, Unified live brief: persistent sharing flag and ordered immutable revisions.
+INFO  [alembic.runtime.migration] Running upgrade 0019_unified_live_brief -> 0020_group_read_state, Track which collaboration messages and activity each member has seen.
+INFO  [alembic.runtime.migration] Running upgrade 0020_group_read_state -> 0021_project_section_read_state, Persist per-section unread cursors for shared project updates.

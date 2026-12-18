@@ -122,7 +122,7 @@ def review_for_sharing(kind: str, text: str, source: dict) -> dict:
         json.dumps({"kind": kind, "outgoing_text": text, "project_record": source}, ensure_ascii=False),
         "sharing_review",
         schema,
-        max_tokens=500,
+        max_tokens=1200,
     )
 
 
@@ -139,20 +139,41 @@ def _json_schema(value):
     return value
 
 
-def model_name(*, review: bool = False) -> str:
+def model_name(*, review: bool = False, stage: str = "") -> str:
     if settings.ai_provider != "adaption":
         return settings.gemini_model
+    if stage == "sharing_review" and settings.adaption_sharing_review_model.strip():
+        return settings.adaption_sharing_review_model.strip()
     if review and settings.adaption_review_model.strip():
         return settings.adaption_review_model.strip()
     return settings.adaption_model
 
 
+from app.services.runtime_metrics import timed_provider
+
+
 def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schema: dict, max_tokens: int | None = None) -> dict:
-    """Call the configured provider with structured JSON output. Raises AIUnavailable."""
+    """Route structured requests and use at most one model fallback per stage."""
     if not is_configured():
         raise AIUnavailable("AI is disabled or the selected provider key is not configured")
+    override = _extraction_model.get()
+    primary = model_name(review=schema_name != "requirements", stage=schema_name)
+    if override or settings.ai_provider != "adaption":
+        return _call_provider_once(system_prompt, user_prompt, schema_name, schema, max_tokens, model=override or primary)
+
+    backup = settings.adaption_sharing_review_fallback_model.strip() if schema_name == "sharing_review" else None
+    result, _, _ = _run_with_fallback(schema_name, primary,
+        lambda: _call_provider_once(system_prompt, user_prompt, schema_name, schema, max_tokens,
+                                    model=_extraction_model.get()),
+        preferred_backup=backup,
+    )
+    return result
+
+
+@timed_provider
+def _call_provider_once(system_prompt: str, user_prompt: str, schema_name: str, schema: dict,
+                        max_tokens: int | None = None, *, model: str) -> dict:
     if settings.ai_provider == "adaption":
-        model = _extraction_model.get() or (model_name() if schema_name == "requirements" else model_name(review=True))
         payload = {
             "model": model,
             "messages": [
@@ -168,10 +189,14 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
         }
         if model in {"deepseek-v4-flash", "deepseek-v4.1-flash-1017", "glm-5.2", "glm-5.3-flash"}:
             payload["reasoning_effort"] = "low"
-        timeout = httpx.Timeout(settings.adaption_timeout_seconds, connect=10.0)
+        timeout_seconds = settings.adaption_timeout_seconds
+        if schema_name == "sharing_review":
+            timeout_seconds = min(timeout_seconds, settings.adaption_sharing_review_timeout_seconds)
+        timeout = httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds))
         try:
             with httpx.Client(timeout=timeout) as client:
-                response = client.post(ADAPTION_ENDPOINT, headers={
+                from app.services.provider_transport import post
+                response = post(client, ADAPTION_ENDPOINT, headers={
                     "Authorization": "Bearer " + settings.adaption_api_key,
                 }, json=payload)
         except httpx.TransportError as exc:
@@ -191,7 +216,7 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
                 raise AIUnavailable("Adaption output reached the token limit", retry_with_model=True)
             return json.loads(choice["message"]["content"])
         except (KeyError, IndexError, TypeError, ValueError):
-            raise AIUnavailable("Adaption returned an unusable response") from None
+            raise AIUnavailable("Adaption returned an unusable response", retry_with_model=True) from None
 
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -209,7 +234,7 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
             timeout = httpx.Timeout(settings.gemini_timeout_seconds, connect=10.0)
             with httpx.Client(timeout=timeout) as client:
                 r = client.post(
-                    ENDPOINT.format(model=settings.gemini_model),
+                    ENDPOINT.format(model=model),
                     params={"key": settings.gemini_api_key},
                     json=payload,
                 )
@@ -317,26 +342,33 @@ def extract_requirements(text: str, context: str = "") -> list[dict]:
     return _extract_gemini(text, context=context) if context else _extract_gemini(text)
 
 
-def _run_with_fallback(stage: str, primary: str, fn):
-    """Run an AI stage with primary model, falling back once with explicit logging."""
+def _run_with_fallback(stage: str, primary: str, fn, *, preferred_backup: str | None = None):
+    """Run an AI stage with its selected model and at most one eligible backup."""
+    is_adaption = settings.ai_provider == "adaption"
+    if is_adaption:
+        primary = _extraction_model.get() or primary
+    token = _extraction_model.set(primary) if is_adaption else None
     try:
-        result = fn()
-        _record_stage(stage, primary)
-        return result, primary, ""
-    except AIUnavailable as exc:
-        backup = settings.adaption_fallback_model.strip()
-        if settings.ai_provider != "adaption" or not exc.retry_with_model or not backup or primary == backup:
-            raise
-        log.warning(
-            "AI fallback triggered for stage=%s: primary=%s failed (%s); falling back to %s",
-            stage, primary, exc, backup,
-        )
-        token = _extraction_model.set(backup)
         try:
+            result = fn()
+        except AIUnavailable as exc:
+            backup = settings.adaption_fallback_model.strip()
+            if not is_adaption or not exc.retry_with_model or not backup:
+                raise
+            if preferred_backup and preferred_backup != primary:
+                backup = preferred_backup
+            if backup == primary:
+                raise
+            log.warning("AI fallback triggered for stage=%s: primary=%s failed (%s); falling back to %s",
+                        stage, primary, exc, backup)
+            _extraction_model.set(backup)
             result = fn()
             _record_stage(stage, backup, fallback_from=primary, reason=str(exc))
             return result, backup, str(exc)
-        finally:
+        _record_stage(stage, primary)
+        return result, primary, ""
+    finally:
+        if token is not None:
             _extraction_model.reset(token)
 
 

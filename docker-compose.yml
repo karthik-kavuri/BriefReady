@@ -8,6 +8,7 @@ services:
       # Set to "true" when the site is served over HTTPS.
       COOKIE_SECURE: "false"
       ALLOWED_ORIGINS: http://localhost:3000
+      COLLABORATION_KEY: ${COLLABORATION_KEY:-}
       AI_PROVIDER: adaption
       ADAPTION_API_KEY: ${ADAPTION_API_KEY:-}
       ADAPTION_MODEL: ${ADAPTION_MODEL:-glm-5.3-flash}

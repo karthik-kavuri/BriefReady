@@ -20,7 +20,7 @@ def _latest_job(project_id: str) -> AnalysisJob | None:
     with SessionLocal() as db:
         return db.scalars(
             select(AnalysisJob)
-            .where(AnalysisJob.project_id == project_id)
+            .where(AnalysisJob.project_id == project_id, AnalysisJob.kind != "generate_plan")
             .order_by(AnalysisJob.created_at.desc())
         ).first()
 
@@ -56,6 +56,11 @@ def test_async_create_and_deduplicate_in_progress_job(client, monkeypatch):
     monkeypatch.setattr(ai, "extract_with_backup", slow_extract)
     monkeypatch.setattr(ai, "review_unclear_requirements", lambda *a, **kw: [])
     monkeypatch.setattr(ai, "review_questions", lambda *a, **kw: {"reviews": []})
+
+    def unavailable_provider(*args, **kwargs):
+        raise ai.AIUnavailable("Provider disabled in this queue-deduplication test")
+
+    monkeypatch.setattr(ai, "_call_provider", unavailable_provider)
 
     created = client.post("/api/projects?async=true", json={
         "request_text": "Build a conference website delivered by Feb 5.",

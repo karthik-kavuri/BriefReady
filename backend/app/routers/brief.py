@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,13 +13,32 @@ from app.agents.orchestrator import orchestrator
 from app.db import get_db
 from app.models import BriefVersion, ClientResponse, Deliverable, Project, RequestSnapshot
 from app.ratelimit import limit
-from app.schemas import ApproveIn, BriefUpdate, ShareReviewIn
+from app.schemas import ApproveIn, BriefHelperIn, BriefUpdate, ShareReviewIn
 from app.serializers import brief_version, deliverable as ser_deliverable, workspace_payload
-from app.services import ai, workspace
+from app.services import ai, brief_ai, collaboration, live_brief, workspace
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned
 
 router = APIRouter(tags=["brief"])
+
+
+@router.post("/projects/{project_id}/brief/ask")
+def ask_about_brief(
+    payload: BriefHelperIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    limit(request, "brief-helper", 8)
+    try:
+        return brief_ai.ask(
+            db, project, payload.question,
+            [turn.model_dump() for turn in payload.history],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from None
+    except ai.AIUnavailable:
+        raise HTTPException(status_code=503, detail="The AI helper is unavailable. Try again shortly.") from None
 
 
 @router.post("/projects/{project_id}/brief/share-review")
@@ -79,6 +99,7 @@ def refresh(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
+    project = collaboration.write_lock(db, project.id)
     row = workspace.refresh_brief(db, project, force=True)
     return brief_version(row)
 
@@ -87,6 +108,7 @@ def refresh(
 def decide_suggestion(decision: str, project: Project = Depends(get_project), db: Session = Depends(get_db)):
     if decision not in {"accept", "reject"}:
         raise HTTPException(status_code=400, detail="Choose accept or reject.")
+    project = collaboration.write_lock(db, project.id)
     row = workspace.working_brief(db, project)
     sections = row.sections
     suggestion = sections.pop("suggested_document", None)
@@ -97,8 +119,46 @@ def decide_suggestion(decision: str, project: Project = Depends(get_project), db
         row.edited_fields = "[]"
     row.content = json.dumps(sections, ensure_ascii=False)
     row.stale = decision == "reject"
+    live_brief.sync_shared_revision(db, project, draft=row)
     db.commit()
     return brief_version(row)
+
+
+class BriefSharingIn(BaseModel):
+    shared: bool
+
+
+@router.patch("/projects/{project_id}/brief/sharing")
+def set_brief_sharing(
+    payload: BriefSharingIn,
+    project: Project = Depends(get_project),
+    db: Session = Depends(get_db),
+):
+    project = collaboration.write_lock(db, project.id)
+    if payload.shared:
+        draft = workspace.working_brief(db, project)
+        text, _document = live_brief.saved_state(db, project, draft)
+        if not text.strip():
+            raise HTTPException(status_code=422, detail="Save a brief before sharing it with clients.")
+        changed = not project.brief_shared
+        project.brief_shared = True
+        row = live_brief.sync_shared_revision(db, project, draft=draft)
+        if changed:
+            collaboration.record(
+                db, project, collaboration.owner_actor(project, db), "brief_shared",
+                "Enabled live brief sharing with clients.", entity=row.id if row else "",
+                permission="brief", details={"revision": row.revision, "number": row.number} if row else {},
+            )
+    else:
+        if project.brief_shared:
+            collaboration.record(
+                db, project, collaboration.owner_actor(project, db), "brief_sharing_disabled",
+                "Disabled live brief sharing with clients.", permission="brief",
+            )
+        project.brief_shared = False
+    db.commit()
+    db.refresh(project)
+    return workspace_payload(db, project)
 
 
 @router.patch("/projects/{project_id}/brief")
@@ -107,7 +167,11 @@ def update_brief(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
+    project = collaboration.write_lock(db, project.id)
     row = workspace.working_brief(db, project)
+    current = live_brief.current_revision(db, project, row)
+    if payload.base_revision is not None and payload.base_revision != current:
+        raise HTTPException(status_code=409, detail="The brief changed. Reload the latest saved version before saving.")
     if row.status == "approved":
         raise HTTPException(status_code=409, detail="Approved versions are immutable")
     merged = {**row.sections, **payload.sections}
@@ -115,6 +179,7 @@ def update_brief(
     edited = sorted(set(json.loads(row.edited_fields or "[]")) | set(payload.edited_fields or list(payload.sections.keys())))
     row.edited_fields = json.dumps(edited)
     row.stale = False
+    live_brief.sync_shared_revision(db, project, draft=row)
     db.commit()
     return brief_version(row)
 
@@ -180,10 +245,12 @@ def restore_version(
     target = db.get(BriefVersion, version_id)
     if not target or target.project_id != project.id:
         raise HTTPException(status_code=404, detail="Version not found")
+    project = collaboration.write_lock(db, project.id)
     draft = workspace.working_brief(db, project)
     draft.content = target.content
     draft.edited_fields = json.dumps(sorted(target.sections.keys()))
     draft.stale = False
+    live_brief.sync_shared_revision(db, project, draft=draft)
     db.commit()
     return brief_version(draft)
 

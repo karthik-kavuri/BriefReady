@@ -1,7 +1,7 @@
 """SQLAlchemy models for BriefReady.
 
-All monetary values are stored as integer paise (INR * 100) to avoid float
-rounding errors in the budget optimiser.
+Monetary values are integer minor units. The legacy paise column names are
+retained for database and API compatibility.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -52,11 +52,17 @@ class Project(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(200), default="Untitled project")
     client_name: Mapped[str] = mapped_column(String(200), default="")
+    group_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    group_description: Mapped[str] = mapped_column(String(500), default="", server_default="")
     status: Mapped[str] = mapped_column(String(32), default="draft")
     # "draft" | "analyzed" | "clarifying" | "priced" | "approved"
 
-    client_budget_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), default="INR", server_default="INR")
+    rate_per_inr: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    plan_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    client_budget_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     budget_source: Mapped[str] = mapped_column(String(32), default="unknown")
+    brief_shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     # "client" | "manual" | "unknown"
 
     analysis_state: Mapped[str] = mapped_column(String(16), default="idle")
@@ -173,6 +179,8 @@ class Question(Base, TimestampMixin):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     origin: Mapped[str] = mapped_column(String(12), default="hybrid")  # llm | rule | manual
     dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    shared_with: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="questions")
 
@@ -234,10 +242,10 @@ class ScopeChange(Base):
     proposed_scope: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
     quote: Mapped[str] = mapped_column(Text, default="")
-    price_impact_paise: Mapped[int] = mapped_column(Integer, default=0)
+    price_impact_paise: Mapped[int] = mapped_column(BigInteger, default=0)
     decision: Mapped[str] = mapped_column(String(16), default="pending")  # pending | yes | no | later
     applied: Mapped[bool] = mapped_column(Boolean, default=False)
-    applied_cost_delta: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    applied_cost_delta: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -254,10 +262,11 @@ class PricingFeature(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     reason: Mapped[str] = mapped_column(Text, default="")
-    price_paise: Mapped[int] = mapped_column(Integer, default=0)
+    price_paise: Mapped[int] = mapped_column(BigInteger, default=0)
     essential: Mapped[bool] = mapped_column(Boolean, default=True)
     priority: Mapped[int] = mapped_column(Integer, default=3)  # 1..5
     included: Mapped[bool] = mapped_column(Boolean, default=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     origin: Mapped[str] = mapped_column(String(12), default="estimate")  # estimate | manual
     requirement_id: Mapped[str | None] = mapped_column(
         ForeignKey("requirements.id", ondelete="SET NULL"), nullable=True

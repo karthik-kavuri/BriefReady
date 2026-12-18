@@ -19,7 +19,7 @@ def _latest_run(project_id: str) -> AgentRun:
         return db.scalars(
             select(AgentRun)
             .options(selectinload(AgentRun.steps))
-            .where(AgentRun.project_id == project_id, AgentRun.intent != "refresh_brief")
+            .where(AgentRun.project_id == project_id, AgentRun.intent.not_in(("refresh_brief", "plan_project")))
             .order_by(AgentRun.created_at.desc())
         ).first()
 

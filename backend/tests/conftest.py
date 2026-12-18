@@ -1,5 +1,6 @@
 import os
 import pathlib
+import uuid
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -19,6 +20,19 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+def ensure_account(browser, role="freelancer"):
+    current = browser.get("/api/account").json().get("account")
+    if current and current.get("role") == role:
+        return current
+    suffix = uuid.uuid4().hex[:12]
+    result = browser.post(f"/api/account/{role}/signup", json={
+        "name": f"Test {role.title()}", "email": f"{role}-{suffix}@briefready.test",
+        "password": "test-account-password-123", "confirm_password": "test-account-password-123",
+    })
+    assert result.status_code == 201, result.text
+    return result.json()["account"]
+
+
 @pytest.fixture(scope="session")
 def client():
     for suffix in ("", "-wal", "-shm"):
@@ -26,6 +40,7 @@ def client():
         if p.exists():
             p.unlink()
     with TestClient(app) as c:
+        ensure_account(c, "freelancer")
         yield c
 
 

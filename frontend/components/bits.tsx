@@ -89,6 +89,7 @@ export function Expandable({
   children,
   className,
   tone,
+  leading,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -96,6 +97,7 @@ export function Expandable({
   children: React.ReactNode;
   className?: string;
   tone?: "default" | "danger" | "warn";
+  leading?: React.ReactNode;
 }) {
   return (
     <div
@@ -110,20 +112,23 @@ export function Expandable({
         className,
       )}
     >
-      <button
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-start gap-3 p-3.5 text-left transition-colors hover:bg-raised/40"
-      >
-        <div className="min-w-0 flex-1">{summary}</div>
-        <ChevronDown
-          className={cn(
-            "mt-0.5 h-4 w-4 shrink-0 text-faint transition-transform",
-            open && "rotate-180",
-          )}
-          aria-hidden
-        />
-      </button>
+      <div className="flex items-start">
+        {leading ? <div className="shrink-0 pl-3 pt-3.5">{leading}</div> : null}
+        <button
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-start gap-3 p-3.5 text-left transition-colors hover:bg-raised/40"
+        >
+          <div className="min-w-0 flex-1">{summary}</div>
+          <ChevronDown
+            className={cn(
+              "mt-0.5 h-4 w-4 shrink-0 text-faint transition-transform",
+              open && "rotate-180",
+            )}
+            aria-hidden
+          />
+        </button>
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div

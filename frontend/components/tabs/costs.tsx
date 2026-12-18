@@ -14,11 +14,10 @@ import {
 } from "lucide-react";
 import {
   BudgetChart,
-  CountUp,
 } from "@/components/workspace-charts";
 import { api } from "@/lib/api";
 import type { OptimizeResult, PricingFeature, Project } from "@/lib/types";
-import { cn, inr } from "@/lib/utils";
+import { cn, formatMoney } from "@/lib/utils";
 import {
   Badge,
   Button,
@@ -50,9 +49,10 @@ export function CostsTab({
   onChange: (p: Project) => void;
 }) {
   const { push } = useToast();
+  const format = (value: number | null) => formatMoney(value, project.currency, project.currency_digits);
   const [budget, setBudget] = React.useState(
     project.budget_paise !== null
-      ? String(Math.round(project.budget_paise / 100))
+      ? String(project.budget_paise / 10 ** project.currency_digits)
       : "",
   );
   const [query, setQuery] = React.useState("");
@@ -67,6 +67,7 @@ export function CostsTab({
   });
 
   const features = project.pricing.filter((f) => {
+    if (f.archived) return false;
     const s = query.trim().toLowerCase();
     if (!s) return true;
     return [f.name, f.description, f.reason]
@@ -92,7 +93,7 @@ export function CostsTab({
         title:
           value === null
             ? "Budget cleared"
-            : `Budget set to ${inr(value * 100)}`,
+            : `Budget set to ${format(value * 10 ** project.currency_digits)}`,
         tone: "success",
       });
     } catch (e) {
@@ -139,8 +140,12 @@ export function CostsTab({
           "Optional features were included or excluded to match the recommendation.",
         tone: "success",
       });
-    } catch {
-      push({ title: "Could not apply the recommendation", tone: "error" });
+    } catch (e) {
+      push({
+        title: "Could not apply the recommendation",
+        description: e instanceof Error ? e.message : "The recommendation could not be applied.",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
@@ -151,58 +156,59 @@ export function CostsTab({
   }, [project.pricing, project.budget_paise]);
   React.useEffect(() => {
     setBudget(
-      project.budget_paise === null ? "" : String(project.budget_paise / 100),
+      project.budget_paise === null ? "" : String(project.budget_paise / 10 ** project.currency_digits),
     );
-  }, [project.budget_paise]);
+  }, [project.budget_paise, project.currency_digits]);
   const t = project.totals;
   const over = t.over_budget_paise ?? 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="money-summary grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Money label="Client budget" value={t.budget_paise} />
-        <Money label="Included total" value={t.total_paise} tone="accent" />
-        <Money label="Essential" value={t.essential_paise} />
+        <Money format={format} label="Client budget" value={t.budget_paise} />
+        <Money format={format} label="Included total" value={t.total_paise} tone="accent" />
+        <Money format={format} label="Essential" value={t.essential_paise} />
         <Money
+          format={format}
           label={over > 0 ? "Over budget" : "Remaining"}
           value={over > 0 ? -over : t.remaining_paise}
           tone={over > 0 ? "danger" : undefined}
         />
       </div>
 
-      <Card className="bg-[#e6f1f0] p-6">
-        <h2 className="section-heading mb-5">Make room for what matters.</h2>
-        <BudgetChart
-          essential={project.pricing
-            .filter((f) => f.essential && f.included)
-            .reduce((n, f) => n + f.price_paise, 0)}
-          optional={project.pricing
-            .filter((f) => !f.essential && f.included)
-            .reduce((n, f) => n + f.price_paise, 0)}
-          budget={t.budget_paise}
-          recommended={
-            result?.feasible ? result.optimized_total_paise : undefined
-          }
-        />
-        <div className="mt-6 flex flex-wrap items-end gap-3">
-          <div className="min-w-[180px] flex-1">
-            <SectionLabel>Client budget (INR)</SectionLabel>
-            <div className="mt-1.5 flex items-center gap-2">
-              <Input
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && saveBudget()}
-                placeholder="e.g. 35000"
-                inputMode="numeric"
-                className="mono max-w-[200px]"
-                aria-label="Client budget in rupees"
-              />
-              <Button variant="secondary" onClick={saveBudget}>
-                Save
-              </Button>
-            </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card className="p-5 sm:p-6">
+          <div className="mb-5">
+            <h2 className="section-heading">Budget planning</h2>
+            <p className="mt-1 text-sm text-muted">Make room for what matters. Compare the selected scope with the client’s budget.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <BudgetChart
+            format={format}
+            essential={project.pricing
+              .filter((f) => f.essential && f.included)
+              .reduce((n, f) => n + f.price_paise, 0)}
+            optional={project.pricing
+              .filter((f) => !f.essential && f.included)
+              .reduce((n, f) => n + f.price_paise, 0)}
+            budget={t.budget_paise}
+            recommended={result?.feasible ? result.optimized_total_paise : undefined}
+          />
+          <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+            <div className="min-w-[180px] flex-1">
+              <SectionLabel>Client budget ({project.currency})</SectionLabel>
+              <div className="mt-1.5 flex items-center gap-2">
+                <Input
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveBudget()}
+                  placeholder="e.g. 35000"
+                  inputMode="numeric"
+                  className="mono max-w-[200px]"
+                  aria-label={`Client budget in ${project.currency}`}
+                />
+                <Button variant="secondary" onClick={saveBudget}>Save</Button>
+              </div>
+            </div>
             <Button
               title="Reserve essential costs and maximize optional feature priority within the client budget."
               variant="primary"
@@ -212,38 +218,28 @@ export function CostsTab({
               <Sparkles className="h-3.5 w-3.5" /> Optimise budget
             </Button>
           </div>
-          <p className="max-w-md text-[12px] leading-relaxed text-faint">
-            The optimiser maximises the priority of selected optional features
-            using 0/1 knapsack. Essential features are never removed, and
-            nothing is applied without your approval.
+          <p className="mt-3 text-[12px] leading-relaxed text-faint">
+            The optimiser maximises the priority of selected optional features using 0/1 knapsack. Essential features are never removed, and nothing changes until you apply a recommendation.
           </p>
-        </div>
-
-        {over > 0 ? (
-          <Alert tone="danger" className="mt-3">
-            The included scope is {inr(over)} over the {inr(t.budget_paise)}{" "}
-            budget. Exclude optional features or renegotiate the scope —
-            essential features stay in.
-          </Alert>
-        ) : null}
-      </Card>
-
-      <FeatureBreakdown
-        features={project.pricing}
-        onSelect={(id) => {
-          setOpen((o) => ({ ...o, [id]: true }));
-          requestAnimationFrame(() =>
-            document.getElementById(`pricing-${id}`)?.scrollIntoView({
-              behavior: window.matchMedia(
-                "(prefers-reduced-motion: reduce)",
-              ).matches
-                ? "instant"
-                : "smooth",
-              block: "center",
-            }),
-          );
-        }}
-      />
+          {over > 0 && <Alert tone="danger" className="mt-3">
+            The included scope is {format(over)} over the {format(t.budget_paise)} budget. Exclude optional features or renegotiate the scope — essential features stay in.
+          </Alert>}
+        </Card>
+        <FeatureBreakdown
+          format={format}
+          compact={(value) => formatMoney(value, project.currency, project.currency_digits, true)}
+          features={project.pricing}
+          onSelect={(id) => {
+            setOpen((o) => ({ ...o, [id]: true }));
+            requestAnimationFrame(() =>
+              document.getElementById(`pricing-${id}`)?.scrollIntoView({
+                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+                block: "center",
+              }),
+            );
+          }}
+        />
+      </div>
 
       {result ? (
         <Card
@@ -258,7 +254,7 @@ export function CostsTab({
             </Badge>
             <p className="text-[13px] text-ink">{result.reason}</p>
             <span className="ml-auto mono text-[12px] text-faint">
-              capacity {inr(result.capacity_paise)}
+              capacity {format(result.capacity_paise)}
             </span>
           </div>
 
@@ -270,7 +266,7 @@ export function CostsTab({
                     Optimised total
                   </p>
                   <p className="mono mt-1 text-[15px] text-ink">
-                    {inr(result.optimized_total_paise)}
+                    {format(result.optimized_total_paise)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-line bg-bg/40 p-2.5">
@@ -278,7 +274,7 @@ export function CostsTab({
                     Savings vs current
                   </p>
                   <p className="mono mt-1 text-[15px] text-accent">
-                    {inr(result.savings_paise)}
+                    {format(result.savings_paise)}
                   </p>
                 </div>
                 <div className="rounded-lg border border-line bg-bg/40 p-2.5">
@@ -286,7 +282,7 @@ export function CostsTab({
                     Left in budget
                   </p>
                   <p className="mono mt-1 text-[15px] text-ink">
-                    {inr(result.remaining_paise)}
+                    {format(result.remaining_paise)}
                   </p>
                 </div>
               </div>
@@ -356,20 +352,21 @@ export function CostsTab({
             </>
           ) : (
             <p className="mt-2 text-[12px] leading-relaxed text-muted">
-              Essential features cost {inr(result.essential_total_paise)}{" "}
-              against a budget of {inr(project.totals.budget_paise)}.
+              Essential features cost {format(result.essential_total_paise)}{" "}
+              against a budget of {format(project.totals.budget_paise)}.
               Renegotiate the budget or the scope before optimising.
             </p>
           )}
         </Card>
       ) : null}
 
+      <section className="space-y-3" aria-labelledby="feature-estimates-heading">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
           <Wallet className="h-3.5 w-3.5 text-faint" />
-          <h3 className="text-[13px] font-medium text-ink">
+          <h2 id="feature-estimates-heading" className="text-[13px] font-medium text-ink">
             Feature estimates
-          </h3>
+          </h2>
           <span className="mono text-[12px] text-faint">
             {project.pricing.length}
           </span>
@@ -426,7 +423,7 @@ export function CostsTab({
             </div>
             <div className="w-[130px]">
               <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
-                Price (INR)
+                Price ({project.currency})
               </label>
               <Input
                 aria-label="New feature price in rupees"
@@ -499,27 +496,37 @@ export function CostsTab({
               open={!!open[f.id]}
               onToggle={() => setOpen((o) => ({ ...o, [f.id]: !o[f.id] }))}
               projectId={project.id}
+              format={format}
+              currency={project.currency}
               onDone={onChange}
             />
           ))}
         </div>
       )}
 
+      {project.pricing.some((row) => row.archived) && <details className="rounded-xl border border-line bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-medium">Archived estimates</summary>
+        <ul className="mt-2 space-y-1 text-muted">{project.pricing.filter((row) => row.archived).map((row) =>
+          <li key={row.id}>{row.name} · {format(row.price_paise)}</li>)}</ul>
+      </details>}
       <p className="text-[12px] leading-relaxed text-faint">
         Estimates are yours to edit, not market quotes. Removing work that has
         already been delivered may not reduce an agreed fee. Nothing here
         changes a confirmed requirement.
       </p>
+      </section>
     </div>
   );
 }
 
 function Money({
   label,
+  format,
   value,
   tone,
 }: {
   label: string;
+  format: (value: number | null) => string;
   value: number | null;
   tone?: "accent" | "danger";
 }) {
@@ -534,16 +541,7 @@ function Money({
           !tone && "text-ink",
         )}
       >
-        {value === null ? (
-          "—"
-        ) : (
-          <>
-            <span className="sr-only">{inr(Math.abs(value))}</span>
-            <span aria-hidden="true">
-              ₹<CountUp value={Math.round(Math.abs(value) / 100)} />
-            </span>
-          </>
-        )}
+        {format(value === null ? null : Math.abs(value))}
       </p>
       {value !== null && value < 0 ? (
         <p className="mt-1 text-[12px] text-danger">above budget</p>
@@ -557,12 +555,16 @@ function FeatureRow({
   open,
   onToggle,
   projectId,
+  format,
+  currency,
   onDone,
 }: {
   feature: PricingFeature;
   open: boolean;
   onToggle: () => void;
   projectId: string;
+  format: (value: number) => string;
+  currency: string;
   onDone: (p: Project) => void;
 }) {
   const { push } = useToast();
@@ -634,7 +636,7 @@ function FeatureRow({
           ) : null}
         </div>
         <span className="mono shrink-0 text-[14px] text-ink">
-          {inr(feature.price_paise)}
+          {format(feature.price_paise)}
         </span>
         <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" />
       </button>
@@ -651,7 +653,7 @@ function FeatureRow({
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[12px] uppercase tracking-wider text-faint">
-                Price (INR)
+                Price ({currency})
               </label>
               <div className="flex items-center gap-1.5">
                 <Input

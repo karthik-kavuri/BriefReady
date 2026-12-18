@@ -118,17 +118,17 @@ def test_all_child_resources_enforce_ownership(client):
     resources=[('questions',p['questions'][0]['id'],{'text':'What is your launch date?'}),('pricing',p['pricing'][0]['id'],{'price_inr':10}),('requirements',p['requirements'][0]['id'],{'title':'Changed'}),('deliverables',p['deliverables'][0]['id'],{'done':True})]
     with TestClient(app) as stranger:
         for kind,rid,payload in resources:
-            assert stranger.patch(f'/api/{kind}/{rid}',json=payload).status_code==404
-            assert stranger.delete(f'/api/{kind}/{rid}').status_code==404
-        assert stranger.delete('/api/responses/'+out['response_id']).status_code==404
-        assert stranger.post('/api/conflicts/'+out['project']['conflicts'][0]['id']+'/resolve',json={'choice':'accept_new'}).status_code==404
-        assert stranger.post('/api/scope-changes/'+out['project']['scope_changes'][0]['id']+'/decision',json={'decision':'yes'}).status_code==404
+            assert stranger.patch(f'/api/{kind}/{rid}',json=payload).status_code==401
+            assert stranger.delete(f'/api/{kind}/{rid}').status_code==401
+        assert stranger.delete('/api/responses/'+out['response_id']).status_code==401
+        assert stranger.post('/api/conflicts/'+out['project']['conflicts'][0]['id']+'/resolve',json={'choice':'accept_new'}).status_code==401
+        assert stranger.post('/api/scope-changes/'+out['project']['scope_changes'][0]['id']+'/decision',json={'decision':'yes'}).status_code==401
         for suffix in [f'versions/{version}',f'versions/{version}/compare']:
-            assert stranger.get('/api/projects/'+p['id']+'/'+suffix).status_code==404
+            assert stranger.get('/api/projects/'+p['id']+'/'+suffix).status_code==401
         for suffix,payload in [('brief',{'sections':{'overview':'changed'}}),('budget',{'budget_inr':10})]:
             method=stranger.patch if suffix=='brief' else stranger.put
-            assert method('/api/projects/'+p['id']+'/'+suffix,json=payload).status_code==404
-        assert stranger.post('/api/projects/'+p['id']+f'/versions/{version}/restore').status_code==404
+            assert method('/api/projects/'+p['id']+'/'+suffix,json=payload).status_code==401
+        assert stranger.post('/api/projects/'+p['id']+f'/versions/{version}/restore').status_code==401
 
 
 def test_blank_questions_and_prices_rejected(client, project):

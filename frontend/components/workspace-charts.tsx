@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 
-import { inr } from "@/lib/utils";
+
 
 export function CountUp({ value }: { value: number }) {
   const [display, setDisplay] = React.useState(value);
@@ -31,11 +31,13 @@ export function CountUp({ value }: { value: number }) {
 
 export function BudgetChart({
   essential,
+  format,
   optional,
   budget,
   recommended,
 }: {
   essential: number;
+  format: (value: number) => string;
   optional: number;
   budget: number | null;
   recommended?: number;
@@ -70,7 +72,7 @@ export function BudgetChart({
         <div key={row.label}>
           <div className="mb-2 flex items-center justify-between gap-3 text-sm">
             <span className="text-muted">{row.label}</span>
-            <strong className="font-medium">{inr(row.amount)}</strong>
+            <strong className="font-medium">{format(row.amount)}</strong>
           </div>
           <div className="h-3.5 overflow-hidden rounded-md bg-white/60">
             <div
@@ -84,8 +86,8 @@ export function BudgetChart({
         </div>
       ))}
       <div className="flex flex-wrap gap-4 text-xs text-muted">
-        <span>Essential {inr(essential)}</span>
-        <span>Optional included {inr(optional)}</span>
+        <span>Essential {format(essential)}</span>
+        <span>Optional included {format(optional)}</span>
       </div>
     </div>
   );

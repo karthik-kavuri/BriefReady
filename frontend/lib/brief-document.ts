@@ -181,6 +181,10 @@ function inlineText(node: JSONContent): string {
   return node.text ?? (node.content ?? []).map(inlineText).join("");
 }
 
+export function richDocumentText(doc: JSONContent): string {
+  return richText(doc);
+}
+
 function richText(doc: JSONContent): string {
   return (doc.content ?? []).flatMap((node, index) => {
     if (node.type === "heading") return [`${index === 0 ? "#" : "##"} ${inlineText(node)}`];

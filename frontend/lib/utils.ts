@@ -68,3 +68,14 @@ export function highlight(text: string, query: string) {
     { text: text.slice(idx + q.length), match: false },
   ].filter((p) => p.text.length > 0);
 }
+
+export function formatMoney(value: number | null | undefined, currency: string, digits: number, compact = false) {
+  if (value === null || value === undefined) return "—";
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: compact || value % 10 ** digits === 0 ? 0 : digits,
+    maximumFractionDigits: compact ? 1 : digits,
+    ...(compact ? { notation: "compact" } : {}),
+  }).format(value / 10 ** digits);
+}

@@ -65,7 +65,7 @@ def test_conference_separates_event_date_from_delivery_deadline(client, monkeypa
     # Clean extraction skips the flagged second review, but the clarification
     # feature still reviews its candidate questions with its own prompt.
     assert calls[:3] == ["request_intake", "requirements", "question_reviews"]
-    assert calls[3:] == ["project_brief_document", "project_brief_document"]
+    assert [call for call in calls[3:] if call != "project_plan"] == ["project_brief_document", "project_brief_document"]
 
 
 def test_furniture_english_only_closes_translation_and_strips_bilingual(client, monkeypatch):

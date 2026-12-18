@@ -5,14 +5,12 @@ import {
   ArrowRight,
   CheckCircle2,
   CircleDashed,
-  Coins,
   FileText,
   MessagesSquare,
-  ShieldQuestion,
   TriangleAlert,
 } from "lucide-react";
 import type { Project } from "@/lib/types";
-import { compactInr, inr, timeAgo } from "@/lib/utils";
+import { formatMoney, timeAgo } from "@/lib/utils";
 import {
   Badge,
   Button,
@@ -20,10 +18,9 @@ import {
   Progress,
   SectionLabel,
 } from "@/components/ui/primitives";
-import { CategoryBadge, EmptyState } from "@/components/bits";
+import { EmptyState } from "@/components/bits";
 
-type Tab =
-  "overview" | "request" | "clarification" | "responses" | "costs" | "brief";
+type Tab = "overview" | "request" | "clarification" | "responses" | "costs" | "brief";
 
 export function OverviewTab({
   project,
@@ -55,7 +52,7 @@ export function OverviewTab({
         label: "Paste the client request",
         detail: "Nothing can be reviewed until the original message is in.",
         tab: "request" as Tab,
-        cta: "Open client request",
+        cta: "Add client prompt",
       };
     if (conflicts.length)
       return {
@@ -87,18 +84,30 @@ export function OverviewTab({
         tab: "costs" as Tab,
         cta: "Set budget",
       };
-    if (!project.versions.some((v) => v.status === "approved"))
+    if (!project.brief)
       return {
-        label: "Ready to record approval",
-        detail:
-          "Save a copy of the brief once the client agrees.",
+        label: "Brief has not been generated yet",
+        detail: "Add enough confirmed details for the live project brief.",
         tab: "brief" as Tab,
         cta: "Open the brief",
       };
+    if (!project.brief_shared)
+      return {
+        label: "Brief is ready to share",
+        detail: "Enable live sharing so authorized clients see the latest saved revision.",
+        tab: "brief" as Tab,
+        cta: "Open the brief",
+      };
+    if (project.collaboration?.pending_briefs)
+      return {
+        label: `${project.collaboration.pending_briefs} client approval${project.collaboration.pending_briefs === 1 ? "" : "s"} pending`,
+        detail: "Each client approves the exact current revision independently.",
+        tab: "brief" as Tab,
+        cta: "View approvals",
+      };
     return {
-      label: "Approved and consistent",
-      detail:
-        "Further client messages will create a new draft, not overwrite the approved one.",
+      label: "Live brief is shared and current",
+      detail: "Saved changes sync automatically and require fresh client approvals.",
       tab: "brief" as Tab,
       cta: "Open the brief",
     };
@@ -106,111 +115,77 @@ export function OverviewTab({
 
   return (
     <div className="project-overview page-enter space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between">
-            <p className="text-2xs uppercase tracking-[0.16em] text-faint">
-              Confirmed
+      <Card className="overflow-hidden p-0" aria-label="Project snapshot">
+        <div className="grid divide-y divide-line sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+          <Snapshot label="Confirmed" value={confirmed.length} detail="requirements in scope" tone="bg-[#e3f0e9]" />
+          <Snapshot label="Open questions" value={openQ.length} detail={openQ.length === 1 ? "waiting for an answer" : "waiting for answers"} tone="bg-[#fcf0da]" />
+          <Snapshot label="Needs clarification" value={unclear.length + missing.length} detail="unclear or missing details" tone="bg-[#f6e6ed]" />
+          <div className="min-w-0 bg-[#e7eefb] p-4 sm:p-5">
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Estimate</p>
+            <p className="mono mt-2 text-[22px] font-semibold tracking-tight text-ink">
+              {formatMoney(project.totals.total_paise || null, project.currency, project.currency_digits, true)}
             </p>
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent/70" />
-          </div>
-          <p className="mono mt-1.5 text-[22px] leading-none text-accent">
-            {confirmed.length}
-          </p>
-          <p className="mt-1 text-[12px] text-faint">quoted from request</p>
-        </Card>
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between">
-            <p className="text-2xs uppercase tracking-[0.16em] text-faint">
-              Unclear
+            <p className="mt-1 text-[12px] text-muted">
+              {project.budget_paise
+                ? `Budget ${formatMoney(project.budget_paise, project.currency, project.currency_digits, true)}`
+                : "Budget not set"}
             </p>
-            <ShieldQuestion className="h-3.5 w-3.5 text-warn/70" />
           </div>
-          <p className="mono mt-1.5 text-[22px] leading-none text-warn">
-            {unclear.length}
-          </p>
-          <p className="mt-1 text-[12px] text-faint">needs clarification</p>
-        </Card>
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between">
-            <p className="text-2xs uppercase tracking-[0.16em] text-faint">
-              Missing
-            </p>
-            <CircleDashed className="h-3.5 w-3.5 text-danger/70" />
-          </div>
-          <p className="mono mt-1.5 text-[22px] leading-none text-danger">
-            {missing.length}
-          </p>
-          <p className="mt-1 text-[12px] text-faint">not mentioned yet</p>
-        </Card>
-        <Card className="p-3.5">
-          <div className="flex items-center justify-between">
-            <p className="text-2xs uppercase tracking-[0.16em] text-faint">
-              Estimate
-            </p>
-            <Coins className="h-3.5 w-3.5 text-faint" />
-          </div>
-          <p className="mono mt-1.5 text-[22px] leading-none text-ink">
-            {compactInr(project.totals.total_paise || null)}
-          </p>
-          <p className="mt-1 text-[12px] text-faint">
-            {project.budget_paise
-              ? `budget ${compactInr(project.budget_paise)}`
-              : "no budget yet"}
-          </p>
-        </Card>
-      </div>
+        </div>
+      </Card>
 
-      <div className="workspace-columns grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-3">
-          <Card className="p-4">
-            <SectionLabel>Next action</SectionLabel>
-            <p className="mt-1.5 text-[15px] font-medium tracking-tight text-ink">
-              {next.label}
-            </p>
-            <p className="mt-1 text-[13px] leading-relaxed text-muted">
-              {next.detail}
-            </p>
-            <Button
-              variant="primary"
-              size="sm"
-              className="mt-3"
-              onClick={() => onGoTo(next.tab)}
-            >
-              {next.cta} <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
+      <div className="workspace-columns grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-5">
+          <Card className="p-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <SectionLabel>Next action</SectionLabel>
+                <h2 className="mt-2 text-[18px] font-semibold tracking-tight text-ink">
+                  {next.label}
+                </h2>
+                <p className="mt-1.5 max-w-2xl text-[14px] leading-6 text-muted">
+                  {next.detail}
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                className="shrink-0 self-start"
+                onClick={() => onGoTo(next.tab)}
+              >
+                {next.cta} <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </Card>
 
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
+          <Card className="p-5">
+            <div className="flex items-center justify-between gap-3">
               <SectionLabel>Original client request</SectionLabel>
               <button
-                onClick={() => onGoTo("request")}
-                className="text-[12px] text-muted hover:text-ink"
+                onClick={() => onGoTo("clarification")}
+                className="text-[12px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
               >
                 Open
               </button>
             </div>
-            <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-[14px] leading-relaxed text-ink/85">
+            <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-[14px] leading-7 text-ink/85">
               {project.request.text || "No request stored yet."}
             </p>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              <CategoryBadge category="confirmed" count={confirmed.length} />
-              <CategoryBadge category="unclear" count={unclear.length} />
-              <CategoryBadge category="missing" count={missing.length} />
-            </div>
           </Card>
 
           {confirmed.length ? (
-            <Card className="p-4">
-              <SectionLabel>Confirmed requirements</SectionLabel>
-              <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            <Card className="p-5">
+              <div className="flex items-center justify-between gap-3">
+                <SectionLabel>Confirmed requirements</SectionLabel>
+                <span className="text-[12px] text-muted">{confirmed.length} total</span>
+              </div>
+              <ul className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-2">
                 {confirmed.slice(0, 8).map((r) => (
                   <li
                     key={r.id}
-                    className="flex items-start gap-1.5 text-[13px] text-ink/90"
+                    className="flex min-w-0 items-start gap-2 text-[13px] leading-6 text-ink/90"
                   >
-                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-accent/70" />
+                    <CheckCircle2 className="mt-1 h-3.5 w-3.5 shrink-0 text-accent/70" />
                     <span className="min-w-0">
                       {r.title}
                       {r.quote ? (
@@ -224,32 +199,24 @@ export function OverviewTab({
               </ul>
               {confirmed.length > 8 ? (
                 <button
-                  onClick={() => onGoTo("request")}
-                  className="mt-2 text-[12px] text-muted hover:text-ink"
+                  onClick={() => onGoTo("clarification")}
+                  className="mt-3 text-[12px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
                 >
-                  +{confirmed.length - 8} more
+                  View {confirmed.length - 8} more
                 </button>
               ) : null}
             </Card>
           ) : null}
         </div>
 
-        <div className="space-y-3">
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
+        <div className="space-y-4">
+          <Card className="p-5">
+            <div className="flex items-center justify-between gap-3">
               <SectionLabel>Project health</SectionLabel>
-              <span className="mono text-[12px] text-faint">
-                {project.stats.progress}%
-              </span>
+              <span className="mono text-[12px] text-muted">{project.stats.progress}%</span>
             </div>
-            <Progress value={project.stats.progress} className="mt-2" />
-            <dl className="mt-3 space-y-2">
-              <Row
-                label="Open questions"
-                value={openQ.length}
-                tone={openQ.length ? "warn" : undefined}
-                onClick={() => onGoTo("clarification")}
-              />
+            <Progress value={project.stats.progress} className="mt-3" />
+            <dl className="mt-4 space-y-2.5">
               <Row
                 label="Answered"
                 value={
@@ -271,14 +238,14 @@ export function OverviewTab({
             </dl>
           </Card>
 
-          <Card className="p-4">
+          <Card className="p-5">
             <SectionLabel>Key facts</SectionLabel>
-            <dl className="mt-2 space-y-2 text-[13px]">
+            <dl className="mt-3 space-y-3 text-[13px]">
               <Fact
                 label="Budget"
                 value={
                   project.budget_paise
-                    ? inr(project.budget_paise)
+                    ? formatMoney(project.budget_paise, project.currency, project.currency_digits)
                     : "To be confirmed"
                 }
                 warn={!project.budget_paise}
@@ -328,31 +295,31 @@ export function OverviewTab({
           </Card>
 
           {project.responses.length ? (
-            <Card className="p-4">
+            <Card className="p-5">
               <div className="flex items-center gap-2">
                 <MessagesSquare className="h-3.5 w-3.5 text-faint" />
                 <SectionLabel>Latest client message</SectionLabel>
               </div>
-              <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-muted">
+              <p className="mt-3 line-clamp-3 text-[13px] leading-6 text-muted">
                 {project.responses[0].text}
               </p>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-3 flex items-center gap-2">
                 <Badge>{timeAgo(project.responses[0].created_at)}</Badge>
                 <button
                   onClick={() => onGoTo("responses")}
-                  className="text-[12px] text-muted hover:text-ink"
+                  className="text-[12px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
                 >
                   Open history
                 </button>
               </div>
             </Card>
           ) : (
-            <Card className="p-4">
+            <Card className="p-5">
               <div className="flex items-center gap-2">
                 <TriangleAlert className="h-3.5 w-3.5 text-faint" />
                 <SectionLabel>No client reply yet</SectionLabel>
               </div>
-              <p className="mt-2 text-[13px] leading-relaxed text-muted">
+              <p className="mt-3 text-[13px] leading-6 text-muted">
                 Send the open questions, then paste the reply into
                 Clarification. Answers are matched to questions with quotations,
                 and new scope requests need your approval.
@@ -360,12 +327,12 @@ export function OverviewTab({
             </Card>
           )}
 
-          <Card className="p-4">
+          <Card className="p-5">
             <div className="flex items-center gap-2">
               <FileText className="h-3.5 w-3.5 text-faint" />
               <SectionLabel>Brief</SectionLabel>
             </div>
-            <p className="mt-2 text-[13px] leading-relaxed text-muted">
+            <p className="mt-3 text-[13px] leading-6 text-muted">
               {project.brief
                 ? `Draft generated from ${confirmed.length} confirmed facts.`
                 : "No draft yet."}
@@ -373,7 +340,7 @@ export function OverviewTab({
             <Button
               variant="secondary"
               size="sm"
-              className="mt-2.5"
+              className="mt-3"
               onClick={() => onGoTo("brief")}
             >
               Open brief
@@ -388,12 +355,22 @@ export function OverviewTab({
           title="No confirmed requirements yet"
           description="The request may be too short or entirely vague. Add the client's own wording and re-analyse."
           action={
-            <Button variant="secondary" onClick={() => onGoTo("request")}>
+            <Button variant="secondary" onClick={() => onGoTo("clarification")}>
               Edit request
             </Button>
           }
         />
       ) : null}
+    </div>
+  );
+}
+
+function Snapshot({ label, value, detail, tone }: { label: string; value: number; detail: string; tone?: string }) {
+  return (
+    <div className={`min-w-0 p-4 sm:p-5 ${tone ?? ""}`.trim()}>
+      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">{label}</p>
+      <p className="mono mt-2 text-[22px] font-semibold tracking-tight text-ink">{value}</p>
+      <p className="mt-1 text-[12px] text-muted">{detail}</p>
     </div>
   );
 }

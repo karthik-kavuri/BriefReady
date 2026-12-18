@@ -91,7 +91,9 @@ def test_truncated_primary_uses_backup_and_reports_actual_model(adaption, monkey
 
 
 @pytest.mark.parametrize('status', [401, 402, 429, 500])
-def test_errors_fall_back_without_leaking_key_or_retrying(adaption, status):
+def test_errors_fall_back_without_leaking_key_and_with_bounded_transient_retry(adaption, status, monkeypatch):
+    from app.services import provider_transport
+    monkeypatch.setattr(provider_transport, 'sleep', lambda delay: None)
     connect, requests = adaption
     connect({'error': 'test-secret private upstream details'}, status)
     _, diag = analyze('Build a portfolio website.')
@@ -99,7 +101,7 @@ def test_errors_fall_back_without_leaking_key_or_retrying(adaption, status):
     assert diag['engine'] == 'rules'
     assert str(status) in diag['ai_detail']
     assert 'test-secret' not in diag['ai_detail']
-    assert len(requests) == 1
+    assert len(requests) == (4 if status == 429 else 1)
 
 
 def test_malformed_output_falls_back(adaption):
@@ -170,3 +172,49 @@ def test_gemma_fallback_is_logged_and_reported_for_extraction_and_review(adaptio
     assert len(q_telemetry["fallback_events"]) == 1
     assert models == ["glm-5.3-flash", "gemma-4-26b-a4b-it", "glm-5.3-flash", "gemma-4-26b-a4b-it"]
     assert "AI fallback triggered" in caplog.text
+
+
+def test_document_generation_and_sharing_audit_use_separate_models(adaption, monkeypatch):
+    connect, requests = adaption
+    monkeypatch.setattr(settings, "adaption_model", "glm-5.3-flash")
+    monkeypatch.setattr(settings, "adaption_review_model", "")
+    monkeypatch.setattr(settings, "adaption_sharing_review_model", "deepseek-v4.1-flash-1017")
+    connect({"choices": [{"finish_reason": "stop", "message": {"content": '{"approved":true}'}}]})
+
+    ai._call_provider("Write a brief", "Sample evidence", "project_brief_document", {})
+    assert ai.review_for_sharing("brief", "Saved brief", {})["approved"]
+    assert [json.loads(request.content)["model"] for request in requests] == [
+        "glm-5.3-flash", "deepseek-v4.1-flash-1017",
+    ]
+
+
+def test_sharing_audit_falls_back_to_dedicated_backup_and_records_both_attempts(adaption, monkeypatch):
+    from app.services.runtime_metrics import trace
+
+    _, requests = adaption
+    monkeypatch.setattr(settings, "adaption_sharing_review_model", "")
+    monkeypatch.setattr(settings, "adaption_sharing_review_fallback_model", "deepseek-v4.1-flash-1017")
+    monkeypatch.setattr(settings, "adaption_review_model", "glm-5.3-flash")
+    monkeypatch.setattr(settings, "adaption_fallback_model", "gemma-4-26b-a4b-it")
+    original_client = httpx.Client
+
+    def respond(request):
+        requests.append(request)
+        if json.loads(request.content)["model"] == "glm-5.3-flash":
+            raise httpx.ReadTimeout("Simulated provider timeout")
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"approved":true}'}}]})
+
+    monkeypatch.setattr(ai.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(respond), **kwargs))
+    metrics = {"provider_stages": []}
+    token = trace.set(metrics)
+    try:
+        with ai.track_ai_telemetry() as telemetry:
+            assert ai.review_for_sharing("brief", "Saved brief", {})["approved"]
+    finally:
+        trace.reset(token)
+
+    assert telemetry["stage_models"] == {"sharing_review": "deepseek-v4.1-flash-1017"}
+    assert [entry["model"] for entry in metrics["provider_stages"]] == ["glm-5.3-flash", "deepseek-v4.1-flash-1017"]
+    assert [entry["outcome"] for entry in metrics["provider_stages"]] == ["AIUnavailable", "completed"]
+    assert len(requests) == 2

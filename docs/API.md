@@ -14,7 +14,7 @@ a generic review warning; no AI, agent or job activity is exposed in API payload
 | `/api/projects` | GET with optional q search; POST optional name/client and request_text <= 8,000 chars |
 | `/api/projects/sample` | POST server sample through genuine analysis |
 | `/api/projects/{id}` | GET workspace, PATCH metadata, DELETE own project |
-| `/api/projects/{id}/request` | POST replace/analyze original text; DELETE clears visible request while preserving source history |
+| `/api/projects/{id}/request` | POST replace/analyze request as a new snapshot; DELETE clears visible request while preserving source history |
 | `/api/projects/{id}/reanalyze` | POST reanalysis |
 | `/api/requirements/{id}` | PATCH manual finding; DELETE |
 | `/api/projects/{id}/responses` | POST subsequent client message; returns answers, conflicts, scope proposals, questions and workspace |
@@ -34,6 +34,9 @@ a generic review warning; no AI, agent or job activity is exposed in API payload
 | `/api/projects/{id}/versions/{version}` | GET saved snapshot |
 | `/api/projects/{id}/versions/{version}/compare` | GET diff against draft or selected version |
 | `/api/projects/{id}/versions/{version}/restore` | POST restore into working draft |
+| `/api/projects/{id}/plan/history` | GET independent plan revisions |
+| `/api/projects/{id}/plan/history/{revision}/use` | POST restore a plan as a new plan revision |
+| `/api/projects/{id}/history` | GET aggregate project audit; restore individual items from their section histories |
 | `/api/projects/{id}/deliverables` | POST proposed checklist entry |
 | `/api/deliverables/{id}` | PATCH text/done; DELETE |
 

@@ -26,6 +26,8 @@ class AgentIntent(str, Enum):
     OPTIMIZE_BUDGET = "optimize_budget"
     REFRESH_BRIEF = "refresh_brief"
     COMPARE_VERSIONS = "compare_versions"
+    PLAN_PROJECT = "plan_project"
+    COLLABORATION = "collaboration"
     REVIEW_SHARE = "review_share"
 
 
@@ -63,13 +65,17 @@ class AgentContext(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def open_questions(self) -> list[dict[str, Any]]:
-        return [q for q in self.clarification_history if q.get("status") == "open" and not q.get("dismissed")]
+        target = self.metadata.get("target_question_id")
+        return [q for q in self.clarification_history if not q.get("dismissed") and (
+            q["id"] == target if target else q.get("status") == "open"
+        )]
 
     def to_prompt_context(self) -> str:
         """Keep complete relevant evidence and stable IDs across semantic stages."""
         from app.services.input_guard import mask_directives
         data = {
             "original_brief": self.original_request,
+            "target_question_id": self.metadata.get("target_question_id"),
             "current_scope": self.confirmed_requirements + self.unclear_requirements + self.excluded_requirements,
             "prior_responses": self.previous_responses,
             "open_questions": [{**q, "question_id": q["id"]} for q in self.open_questions()],
@@ -105,6 +111,7 @@ class AgentResult(BaseModel):
     approvals_required: list[dict[str, Any]] = Field(default_factory=list)
     tool_calls: list[str] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
+    private_diagnostics: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentEvent(BaseModel):
@@ -283,6 +290,7 @@ def build_context(
             for c in changes
         ],
         budget_constraints={
+            "currency": project.currency,
             "client_budget_paise": project.client_budget_paise,
             "budget_source": project.budget_source,
             "pricing_items": [
@@ -290,7 +298,7 @@ def build_context(
                     "id": p.id, "name": p.name, "price_paise": p.price_paise,
                     "essential": p.essential, "priority": p.priority, "included": p.included,
                 }
-                for p in prices
+                for p in prices if not p.archived
             ],
         },
         saved_brief_versions=[

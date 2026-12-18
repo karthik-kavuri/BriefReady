@@ -13,7 +13,7 @@ from app.models import (
     PricingFeature, Project, Question, Requirement, ScopeChange,
 )
 from app.services import workspace
-from app.services.rules import _fmt_inr
+from app.services import currency
 
 
 def iso(dt) -> str | None:
@@ -39,7 +39,7 @@ def requirement(r: Requirement) -> dict:
     }
 
 
-def question(q: Question) -> dict:
+def question(q: Question, answer_author: str = "") -> dict:
     return {
         "id": q.id,
         "requirement_id": q.requirement_id,
@@ -52,21 +52,25 @@ def question(q: Question) -> dict:
         "answer_quote": q.answer_quote,
         "answer_response_id": q.answer_response_id,
         "answered_at": iso(q.answered_at),
+        "answer_author": answer_author,
         "dismissed": q.dismissed,
+        "shared": bool(q.shared),
+        "shared_with": q.shared_with,
     }
 
 
-def pricing(p: PricingFeature) -> dict:
+def pricing(p: PricingFeature, code: str = "INR") -> dict:
     return {
         "id": p.id,
         "name": p.name,
         "description": p.description,
         "reason": p.reason,
         "price_paise": p.price_paise,
-        "price_inr": round(p.price_paise / 100, 2),
+        "price_inr": float(currency.major(p.price_paise, code)),
         "essential": p.essential,
         "priority": p.priority,
         "included": p.included,
+        "archived": p.archived,
         "origin": p.origin,
     }
 
@@ -86,7 +90,7 @@ def response(r: ClientResponse) -> dict:
     }
 
 
-def scope_change(c: ScopeChange) -> dict:
+def scope_change(c: ScopeChange, code: str = "INR") -> dict:
     return {
         "id": c.id,
         "feature_name": c.feature_name,
@@ -96,7 +100,7 @@ def scope_change(c: ScopeChange) -> dict:
         "description": c.description,
         "quote": c.quote,
         "price_impact_paise": c.price_impact_paise,
-        "price_impact_label": (_fmt_inr(abs(c.price_impact_paise)) if c.price_impact_paise else ""),
+        "price_impact_label": (currency.format_amount(abs(c.price_impact_paise), code) if c.price_impact_paise else ""),
         "decision": c.decision,
         "applied": c.applied,
         "applied_cost_delta": c.applied_cost_delta,
@@ -142,20 +146,49 @@ def brief_version(v: BriefVersion, full: bool = True) -> dict:
 def project_summary(db: Session, p: Project) -> dict:
     stats = workspace.project_stats(db, p)
     latest_response = db.scalars(select(ClientResponse).where(ClientResponse.project_id == p.id).order_by(ClientResponse.seq.desc())).first()
+    from sqlalchemy import func
+    from app.collaboration_models import CollaborationReview, ProjectActivity, ProjectMember, SharedBrief
+    from app.services import collaboration as collab
+    pending = dict(db.execute(select(CollaborationReview.kind, func.count()).where(
+        CollaborationReview.project_id == p.id, CollaborationReview.status.in_(("pending", "later")),
+    ).group_by(CollaborationReview.kind)).all())
+    recent = db.scalar(select(ProjectActivity.description).where(
+        ProjectActivity.project_id == p.id,
+        ProjectActivity.kind.notin_(collab.ROUTINE_ACTIVITY_KINDS),
+    ).order_by(ProjectActivity.created_at.desc()).limit(1))
+    from app.services import live_brief
+    shared = live_brief.latest_shared(db, p.id)
+    if p.brief_shared:
+        live_brief.ensure_current(db, p)
+        shared = live_brief.latest_shared(db, p.id)
+    active = db.scalar(select(func.count()).select_from(ProjectMember).where(
+        ProjectMember.project_id == p.id, ProjectMember.status == "active"))
+    approvers = live_brief.approver_ids(db, p.id)
+    approved = len({row.actor_id for row in db.scalars(select(CollaborationReview).where(
+        CollaborationReview.project_id == p.id, CollaborationReview.kind == "approval",
+        CollaborationReview.revision == shared.revision, CollaborationReview.status == "accepted",
+    )).all() if row.actor_id in set(approvers)}) if shared else 0
     return {
         "latest_response": response(latest_response) if latest_response else None,
         "id": p.id,
         "name": p.name,
         "client_name": p.client_name,
+        "currency": p.currency,
+        "currency_digits": currency.digits(p.currency),
+        "rate_per_inr": p.rate_per_inr,
         "status": p.status,
         "created_at": iso(p.created_at),
         "updated_at": iso(p.updated_at),
         "budget_paise": p.client_budget_paise,
+        "collaboration": {"active_members": active, "pending_answers": pending.get("answer", 0),
+                          "pending_scope": pending.get("scope", 0), "pending_briefs": max(0, len(approvers) - approved) if shared and p.brief_shared else 0,
+                          "pending_reversals": 0, "latest_activity": recent},
         "stats": stats,
     }
 
 
 def workspace_payload(db: Session, p: Project) -> dict:
+    from app.services import suggestion_context, collaboration
     reqs = db.scalars(select(Requirement).where(Requirement.project_id == p.id)
                       .order_by(Requirement.created_at)).all()
     qs = db.scalars(select(Question).where(Question.project_id == p.id)
@@ -166,6 +199,7 @@ def workspace_payload(db: Session, p: Project) -> dict:
                       .order_by(Deliverable.created_at)).all()
     responses = db.scalars(select(ClientResponse).where(ClientResponse.project_id == p.id)
                            .order_by(ClientResponse.seq.desc())).all()
+    response_metadata = {row.id: json.loads(row.analysis_json or "{}") for row in responses}
     changes = db.scalars(select(ScopeChange).where(ScopeChange.project_id == p.id)
                          .order_by(ScopeChange.created_at.desc())).all()
     conflicts = db.scalars(select(Conflict).where(Conflict.project_id == p.id)
@@ -175,11 +209,44 @@ def workspace_payload(db: Session, p: Project) -> dict:
     latest = db.scalars(select(Requirement).where(
         Requirement.project_id == p.id).order_by(Requirement.created_at.desc())).first()
 
+    from app.services import jobs, planning
+    job = jobs.get_latest_job(db, p.id)
+    if job and job.status in jobs.ACTIVE_STATUSES:
+        job = jobs.get_active_job(db, p.id) or jobs.get_latest_job(db, p.id)
+    def operation(batch):
+        if not batch:
+            return None
+        stage, _ = jobs.live_progress(batch)
+        messages = {"queued": "Waiting to start…", "planning": "Planning implementation and checking evidence…",
+                    "extracting": "Reading the client request…", "evidence": "Checking source evidence…"}
+        if batch.stage == "cancelled":
+            failure = "Plan synchronization cancelled."
+        elif batch.stage == "superseded":
+            failure = "Newer project information superseded this operation."
+        elif batch.stage == "rejected":
+            failure = batch.error
+        elif batch.kind == "generate_plan":
+            failure = "Plan synchronization failed. Your saved work is available. Retry when ready."
+        elif batch.kind == "refresh_brief":
+            failure = "Your edit was saved, but the updated brief could not be validated. Retry the brief update."
+        elif batch.kind == "process_review":
+            failure = "The client's submission is saved, but processing did not finish. Retry the saved operation."
+        else:
+            failure = "The project analysis could not be completed. Check the request and try again."
+        return {"id": batch.id, "kind": batch.kind, "status": batch.status,
+                "message": messages.get(stage, "Reviewing evidence and updating the project…")
+                           if batch.status in jobs.ACTIVE_STATUSES else "",
+                "error": failure if batch.status == "failed" else ""}
     snapshot = p.snapshots[-1] if p.snapshots else None
     draft = next((v for v in versions if v.status == "draft"), None)
 
     return {
         **project_summary(db, p),
+        "suggestion_revision": suggestion_context.build(db, p, collaboration.owner_actor(p, db))["revision"],
+        "operation": operation(job),
+        "analysis_operation": operation(jobs.get_latest_job(db, p.id, planning=False)),
+        "plan_operation": operation(jobs.get_latest_job(db, p.id, planning=True)),
+        "plan": planning.read(db, p),
         "request": {
             "text": snapshot.text if snapshot else "",
             "seq": snapshot.seq if snapshot else 0,
@@ -190,14 +257,19 @@ def workspace_payload(db: Session, p: Project) -> dict:
         "sources": ([{"id": s.id, "text": s.text, "kind": "request", "seq": s.seq} for s in p.snapshots]
                     + [{"id": r.id, "text": r.text, "kind": "response", "seq": r.seq} for r in responses]),
         "requirements": [requirement(r) for r in reqs],
-        "questions": [question(q) for q in qs],
-        "pricing": [pricing(x) for x in prices],
+        "questions": [{**question(q, response_metadata.get(q.answer_response_id, {}).get("answered_by", "")),
+                       "budget_answer": response_metadata.get(q.answer_response_id, {}).get("budget_answer"),
+                       "can_edit_answer": not q.answer_response_id or bool(
+                           response_metadata.get(q.answer_response_id, {}).get("freelancer_answer")
+                       )} for q in qs],
+        "pricing": [pricing(x, p.currency) for x in prices],
         "totals": workspace.pricing_totals(p, prices),
         "deliverables": [deliverable(d) for d in dels],
         "responses": [response(r) for r in responses],
-        "scope_changes": [scope_change(c) for c in changes],
+        "scope_changes": [scope_change(c, p.currency) for c in changes],
         "conflicts": [conflict(c) for c in conflicts],
         "versions": [brief_version(v) for v in versions],
         "brief": brief_version(draft) if draft else None,
+        "brief_shared": bool(p.brief_shared),
         "has_requirement_rows": latest is not None,
     }

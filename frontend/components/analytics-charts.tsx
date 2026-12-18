@@ -14,7 +14,7 @@ import {
   Tooltip,
 } from "recharts";
 import type { PricingFeature } from "@/lib/types";
-import { inr, compactInr } from "@/lib/utils";
+
 import { CountUp } from "@/components/workspace-charts";
 
 export function ClarityRing({
@@ -109,9 +109,13 @@ export function ClarityRing({
 
 export function FeatureBreakdown({
   features,
+  format,
+  compact,
   onSelect,
 }: {
   features: PricingFeature[];
+  format: (value: number) => string;
+  compact: (value: number) => string;
   onSelect: (id: string) => void;
 }) {
   const reduced = useReducedMotion();
@@ -141,11 +145,11 @@ export function FeatureBreakdown({
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#63a7a3]" />
-            Essential {inr(essential)}
+            Essential {format(essential)}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#a792cf]" />
-            Optional {inr(optional)}
+            Optional {format(optional)}
           </span>
         </div>
       </div>
@@ -160,7 +164,7 @@ export function FeatureBreakdown({
             <CartesianGrid horizontal={false} stroke="#e9edf3" />
             <XAxis
               type="number"
-              tickFormatter={(v) => compactInr(Number(v))}
+              tickFormatter={(v) => compact(Number(v))}
               axisLine={false}
               tickLine={false}
               tick={{ fontSize: 11, fill: "#727b90" }}
@@ -175,7 +179,7 @@ export function FeatureBreakdown({
             />
             <Tooltip
               cursor={{ fill: "#f0f3fa" }}
-              formatter={(value) => [inr(Number(value)), "Estimate"]}
+              formatter={(value) => [format(Number(value)), "Estimate"]}
               contentStyle={{
                 borderRadius: 12,
                 border: "1px solid #e2e7f0",
@@ -206,7 +210,7 @@ export function FeatureBreakdown({
       <div className="sr-only">
         {rows.map((r) => (
           <button key={r.id} onClick={() => onSelect(r.id)}>
-            {r.name} {inr(r.value)}
+            {r.name} {format(r.value)}
           </button>
         ))}
       </div>

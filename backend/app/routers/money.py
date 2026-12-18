@@ -14,7 +14,7 @@ from app.db import get_db
 from app.models import PricingFeature, Project
 from app.schemas import BudgetIn, PricingCreate, PricingUpdate, OptimizeApply
 from app.serializers import pricing as ser_pricing, workspace_payload
-from app.services import workspace
+from app.services import currency, jobs, workspace
 from app.services.knapsack import Item, optimize
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned
@@ -33,7 +33,7 @@ def add_pricing(
         name=payload.name.strip()[:200],
         description=payload.description[:600],
         reason="Added by the user.",
-        price_paise=int(round(payload.price_inr * 100)),
+        price_paise=currency.minor(payload.price_inr, project.currency),
         essential=payload.essential,
         priority=payload.priority,
         included=True,
@@ -42,8 +42,9 @@ def add_pricing(
     db.add(row)
     db.commit()
     db.refresh(project)
-    workspace.refresh_brief(db, project)
-    return ser_pricing(row)
+    jobs.refresh_documents(db, project)
+    jobs.refresh_existing_plan(db, project)
+    return ser_pricing(row, project.currency)
 
 
 @router.patch("/pricing/{pricing_id}")
@@ -54,16 +55,20 @@ def update_pricing(
     db: Session = Depends(get_db),
 ):
     row = owned(db, PricingFeature, pricing_id, session)
+    project = db.get(Project, row.project_id)
     if payload.name is not None:
         row.name = payload.name.strip()[:200] or row.name
     if payload.price_inr is not None:
-        row.price_paise = int(round(payload.price_inr * 100))
+        row.price_paise = currency.minor(payload.price_inr, project.currency)
+        row.origin = "manual"
     if payload.essential is not None:
         row.essential = payload.essential
         if payload.essential:
             row.included = True
     if payload.priority is not None:
         row.priority = payload.priority
+    if row.archived and (payload.included or payload.essential):
+        raise HTTPException(status_code=409, detail="Approve this feature in scope before including its estimate.")
     if payload.included is not None:
         if row.essential and not payload.included:
             raise HTTPException(
@@ -77,8 +82,9 @@ def update_pricing(
         row.reason = payload.reason[:600]
     db.commit()
     project = db.get(Project, row.project_id)
-    workspace.refresh_brief(db, project)
-    return ser_pricing(row)
+    jobs.refresh_documents(db, project)
+    jobs.refresh_existing_plan(db, project)
+    return ser_pricing(row, project.currency)
 
 
 @router.delete("/pricing/{pricing_id}", status_code=204)
@@ -91,7 +97,8 @@ def delete_pricing(
     project = db.get(Project, row.project_id)
     db.delete(row)
     db.commit()
-    workspace.refresh_brief(db, project)
+    jobs.refresh_documents(db, project)
+    jobs.refresh_existing_plan(db, project)
     return None
 
 
@@ -101,12 +108,19 @@ def set_budget(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
+    previous_budget = project.client_budget_paise
     project.client_budget_paise = (
-        int(round(payload.budget_inr * 100)) if payload.budget_inr is not None else None
+        currency.minor(payload.budget_inr, project.currency) if payload.budget_inr is not None else None
     )
     project.budget_source = "manual" if payload.budget_inr is not None else "unknown"
+    if previous_budget != project.client_budget_paise:
+        from app.services import collaboration as collab
+        collab.record(db, project, collab.owner_actor(project, db), "budget_updated", "Updated the shared budget.",
+                      permission="budget", details={"before": previous_budget, "after": project.client_budget_paise,
+                                                    "currency": project.currency})
     db.commit()
-    workspace.refresh_brief(db, project)
+    jobs.refresh_documents(db, project)
+    jobs.refresh_existing_plan(db, project)
     return workspace.pricing_totals(project, project.pricing)
 
 
@@ -115,6 +129,8 @@ def run_optimizer(
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
+    if any(not row.archived and row.reason.startswith("Enter a ") and row.origin == "estimate" for row in project.pricing):
+        raise HTTPException(status_code=409, detail="Enter the missing feature estimates or set a planning exchange rate before optimizing.")
     try:
         _run_row, orch_state = orchestrator.run(
             db, project, project.session_id, AgentIntent.OPTIMIZE_BUDGET,
@@ -131,10 +147,11 @@ def run_optimizer(
 
 def pricing_revision(project: Project) -> str:
     data = {
+        "currency": project.currency,
         "budget": project.client_budget_paise,
         "features": sorted(
             [
-                (r.id, r.name, r.price_paise, r.essential, r.included, r.priority)
+                (r.id, r.name, r.price_paise, r.essential, r.included, r.priority, r.archived)
                 for r in project.pricing
             ]
         ),
@@ -164,7 +181,8 @@ def apply_optimizer(
         raise HTTPException(status_code=409, detail=result["reason"])
     selected = set(result["selected"])
     for row in project.pricing:
-        row.included = row.essential or row.name in selected
+        row.included = not row.archived and (row.essential or row.name in selected)
     db.commit()
-    workspace.refresh_brief(db, project)
+    jobs.refresh_documents(db, project)
+    jobs.refresh_existing_plan(db, project)
     return workspace_payload(db, project)

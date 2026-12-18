@@ -1,0 +1,68 @@
+
+> briefready-web@2.0.0 build
+> next build
+
+   ▲ Next.js 15.5.29
+   - Experiments (use with caution):
+     · proxyTimeout: 300000
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 14.6s
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/16) ...
+   Generating static pages (4/16)
+   Generating static pages (8/16)
+   Generating static pages (12/16)
+ ✓ Generating static pages (16/16)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                   Size  First Load JS
+┌ ○ /                                        175 B         112 kB
+├ ○ /_not-found                               1 kB         105 kB
+├ ○ /account                               3.98 kB         144 kB
+├ ○ /client/login                            140 B         150 kB
+├ ○ /client/signup                           139 B         150 kB
+├ ○ /clients                               3.99 kB         189 kB
+├ ƒ /clients/[id]/[[...section]]           27.8 kB         222 kB
+├ ○ /clients/connect                       3.41 kB         143 kB
+├ ○ /dashboard                             1.88 kB         187 kB
+├ ○ /design-preview                        7.46 kB         111 kB
+├ ○ /freelancer/login                        140 B         150 kB
+├ ○ /freelancer/signup                       140 B         150 kB
+├ ○ /icon.png                                  0 B            0 B
+├ ƒ /live/[...path]                          140 B         104 kB
+├ ○ /new                                   4.51 kB         144 kB
+├ ○ /projects                                140 B         104 kB
+├ ƒ /projects/[id]                           141 B         190 kB
+├ ƒ /projects/[id]/brief/approvals           140 B         104 kB
+├ ƒ /projects/[id]/brief/history             140 B         104 kB
+├ ƒ /projects/[id]/delete                     3 kB         143 kB
+├ ƒ /projects/[id]/group/[[...section]]    6.02 kB         200 kB
+├ ƒ /projects/[id]/history/[[...section]]  1.29 kB         145 kB
+├ ƒ /projects/[id]/planner/[[...section]]  14.1 kB         154 kB
+└ ƒ /projects/[id]/settings                  141 B         190 kB
++ First Load JS shared by all               104 kB
+  ├ chunks/2edb7e35-c67dd5d446ee54dc.js    54.2 kB
+  ├ chunks/9203-fb6a220e7553fbe5.js          47 kB
+  └ other shared chunks (total)             2.4 kB
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+> briefready-web@2.0.0 typecheck
+> tsc --noEmit
+
+
+> briefready-web@2.0.0 lint
+> next lint
+
+`next lint` is deprecated and will be removed in Next.js 16.
+For new projects, use create-next-app to choose your preferred linter.
+For existing projects, migrate to the ESLint CLI:
+npx @next/codemod@canary next-lint-to-eslint-cli .
+
+✔ No ESLint warnings or errors

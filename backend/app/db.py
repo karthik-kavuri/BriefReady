@@ -26,6 +26,8 @@ def _make_engine():
             path = Path(url.replace("sqlite:///", "")).expanduser()
             path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
+    from app.services.runtime_metrics import install
+    install(engine)
 
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")

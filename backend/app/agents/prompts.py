@@ -60,6 +60,14 @@ class FeaturePromptTemplate:
         )
 
 
+PLANNER_TASKS = {
+    "approved_scope": ("Identify accepted implementation scope", "Exclude unapproved, declined and deferred items."),
+    "planner_deliverables": ("Define phases and actionable deliverables", "Associate each deliverable with confirmed source IDs."),
+    "project_planning": ("Break deliverables into implementation work", "Supply useful tasks, practical checklists, dependencies and priorities."),
+    "plan_quality_review": ("Review the unified plan", "Check coverage, uniqueness, complexity, exclusions and valid acyclic dependencies."),
+}
+
+
 PROMPT_REGISTRY: dict[str, FeaturePromptTemplate] = {
     "confirmed_requirements": FeaturePromptTemplate(
         feature_key="confirmed_requirements",
@@ -276,7 +284,9 @@ def get_prompt(feature_key: str) -> FeaturePromptTemplate:
 # system_prompt_for(), so a feature can be audited in one place: prompt ID →
 # system text → output schema → validator → destination output.
 
-EXTRACTION_SYSTEM = """You are a requirements analyst. You read a client project request and separate
+EXTRACTION_SYSTEM = """Use source-faithful feature names. Do not add qualifiers, implementation styles,
+platforms or limits absent from the supporting clause. Preserve the breadth of an exclusion.
+You are a requirements analyst. You read a client project request and separate
 what is explicitly stated from what is vague or absent.
 
 Rules you must never break:
@@ -420,6 +430,15 @@ Rules:
 4. Give a short, client-facing reason. For insufficient or invalid, give one concrete suggestion
    for what to include instead. Keep both under 240 characters.
 5. Output JSON only: classification, reason, suggestion."""
+
+for key, (task, rules) in PLANNER_TASKS.items():
+    PROMPT_REGISTRY[key] = FeaturePromptTemplate(
+        feature_key=key, version="1.0.0", role="Implementation planner", task=task,
+        task_instructions=rules, constraints="No price or time estimates.",
+        output_schema="Validated phases, deliverables, tasks and subtasks.",
+        validation_rules="Use existing IDs, preserve completed work, ground every task in confirmed scope.",
+    )
+
 
 SYSTEM_PROMPTS: dict[str, str] = {
     "confirmed_requirements": EXTRACTION_SYSTEM,

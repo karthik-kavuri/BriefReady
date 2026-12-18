@@ -22,6 +22,8 @@ from app.agents.base import (
     event_broker,
     utc_iso,
 )
+from app.agents.project_planner import ProjectPlannerAgent
+from app.agents.collaboration_intelligence import CollaborationIntelligenceAgent
 from app.agents.clarification_reply import ClarificationReplyAgent
 from app.agents.specialists import (
     BriefGenerationAgent,
@@ -47,6 +49,8 @@ class AgentOrchestrator:
             agent.name: agent
             for agent in (
                 ClarificationReplyAgent(),
+                ProjectPlannerAgent(),
+                CollaborationIntelligenceAgent(),
                 RequirementExtractionAgent(),
                 EvidenceVerificationAgent(),
                 ConflictResolutionAgent(),
@@ -82,6 +86,10 @@ class AgentOrchestrator:
                 ["ConflictResolutionAgent", "ScopeManagementAgent", "ClarificationAgent"],
                 ["BriefGenerationAgent"],
             ]
+        if ctx.intent == AgentIntent.COLLABORATION:
+            return [["CollaborationIntelligenceAgent"]]
+        if ctx.intent == AgentIntent.PLAN_PROJECT:
+            return [["ProjectPlannerAgent"]]
         if ctx.intent == AgentIntent.OPTIMIZE_BUDGET:
             return [["BudgetIntelligenceAgent"], ["QualityReviewAgent"]]
         if ctx.intent in {AgentIntent.REFRESH_BRIEF, AgentIntent.COMPARE_VERSIONS}:
@@ -120,6 +128,9 @@ class AgentOrchestrator:
         pending_steps: list[AgentStep] = []
 
         def persist_run(status: str, total_ms: int, error: str = "") -> AgentRun:
+            guard = db.info.pop("semantic_write_guard", None)
+            if guard:
+                guard(db)
             row = AgentRun(
                 id=run_id,
                 project_id=project.id,
@@ -191,7 +202,8 @@ class AgentOrchestrator:
                 else:
                     # Independent agents in the same stage execute concurrently.
                     with ThreadPoolExecutor(max_workers=min(3, len(active_agents))) as pool:
-                        futures = [pool.submit(agent.execute, db, ctx, state) for agent in active_agents]
+                        from contextvars import copy_context
+                        futures = [pool.submit(copy_context().run, agent.execute, db, ctx, state) for agent in active_agents]
                         results = [f.result() for f in futures]
 
                 for res in results:
@@ -210,6 +222,7 @@ class AgentOrchestrator:
                         output_json=json.dumps({
                             "feature_key": res.feature_key,
                             "execution_mode": res.execution_mode,
+                            "llm_calls": res.llm_calls,
                             "instruction_summary": res.instruction_summary,
                             "findings": res.findings,
                             "evidence": res.evidence,
@@ -219,6 +232,7 @@ class AgentOrchestrator:
                             "approvals_required": res.approvals_required,
                             "tool_calls": res.tool_calls,
                             "data": res.data,
+                            "private_diagnostics": res.private_diagnostics,
                         }, ensure_ascii=False),
                     ))
                     emit(AgentEvent(
@@ -251,8 +265,12 @@ class AgentOrchestrator:
                     ))
 
             total_ms = int(round((time.monotonic() - t0) * 1000))
-            run_row = persist_run("completed", total_ms)
-            run_row.summary = f"Completed {step_seq} agent step(s) in {total_ms}ms ({state.llm_calls} model call(s))."
+            agent_failed = any(
+                result.status == AgentStatus.FAILED for result in state.step_results.values()
+            )
+            run_row = persist_run("failed" if agent_failed else "completed", total_ms)
+            outcome = "Analysis failed after" if agent_failed else "Completed"
+            run_row.summary = f"{outcome} {step_seq} agent step(s) in {total_ms}ms ({state.llm_calls} model call(s))."
             db.flush()
 
             emit(AgentEvent(
@@ -260,8 +278,8 @@ class AgentOrchestrator:
                 project_id=project.id,
                 seq=0,
                 timestamp=utc_iso(),
-                event_type="run_completed",
-                status="completed",
+                event_type="run_failed" if agent_failed else "run_completed",
+                status="failed" if agent_failed else "completed",
                 duration_ms=total_ms,
                 selected_agents=selected,
                 summary=run_row.summary,

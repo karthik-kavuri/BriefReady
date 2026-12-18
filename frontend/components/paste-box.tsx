@@ -108,7 +108,7 @@ export function PasteBox({
         </button>
         {showPrivacy && (
           <p className="mt-2 text-xs leading-relaxed text-muted">
-            Requests are stored in your private anonymous workspace and may be
+            Requests are stored in your private freelancer workspace and may be
             sent to an external service for analysis. Remove passwords,
             credentials and sensitive personal information. Review findings
             before sharing.

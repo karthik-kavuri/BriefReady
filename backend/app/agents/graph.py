@@ -47,19 +47,19 @@ FEATURE_GRAPH: dict[str, FeatureNode] = {
     "clarification_questions": FeatureNode(
         "clarification_questions",
         "ClarificationAgent",
-        ("evidence_verification", "missing_decisions"),
+        ("evidence_verification", "missing_decisions", "approved_scope"),
         ExecutionMode.INDEPENDENT,
     ),
     "deliverables_checklist": FeatureNode(
         "deliverables_checklist",
         "DeliverablesChecklistAgent",
-        ("evidence_verification",),
+        ("evidence_verification", "approved_scope"),
         ExecutionMode.INDEPENDENT,
     ),
     "feature_cost_estimation": FeatureNode(
         "feature_cost_estimation",
         "BudgetIntelligenceAgent",
-        ("evidence_verification",),
+        ("evidence_verification", "approved_scope"),
         ExecutionMode.INDEPENDENT,
     ),
     "feature_priority_recommendation": FeatureNode(
@@ -89,7 +89,7 @@ FEATURE_GRAPH: dict[str, FeatureNode] = {
     "scope_change_intelligence": FeatureNode(
         "scope_change_intelligence",
         "ScopeManagementAgent",
-        ("evidence_verification",),
+        ("evidence_verification", "client_response_matching"),
         ExecutionMode.INDEPENDENT,
     ),
     "project_brief_generation": FeatureNode(
@@ -116,6 +116,10 @@ FEATURE_GRAPH: dict[str, FeatureNode] = {
         ("project_brief_generation",),
         ExecutionMode.INDEPENDENT,
     ),
+    "approved_scope": FeatureNode("approved_scope", "ScopeManagementAgent", ("scope_change_intelligence",), ExecutionMode.GROUPED),
+    "planner_deliverables": FeatureNode("planner_deliverables", "ProjectPlannerAgent", ("evidence_verification", "approved_scope"), ExecutionMode.GROUPED),
+    "project_planning": FeatureNode("project_planning", "ProjectPlannerAgent", ("planner_deliverables",), ExecutionMode.GROUPED),
+    "plan_quality_review": FeatureNode("plan_quality_review", "ProjectPlannerAgent", ("project_planning",), ExecutionMode.GROUPED),
     "final_quality_review": FeatureNode(
         "final_quality_review",
         "QualityReviewAgent",

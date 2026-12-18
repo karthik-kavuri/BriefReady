@@ -22,11 +22,13 @@ export function BriefEditor({
   onSave,
   onCancel,
   saving,
+  onChange,
 }: {
   initial: JSONContent;
   onSave: (doc: JSONContent, text: string) => void;
   onCancel: () => void;
   saving: boolean;
+  onChange?: (doc: JSONContent, text: string) => void;
 }) {
   const editor = useEditor({
     extensions: [
@@ -36,6 +38,7 @@ export function BriefEditor({
     ],
     content: initial,
     immediatelyRender: false,
+    onUpdate: ({ editor }) => onChange?.(editor.getJSON(), editor.getText({ blockSeparator: "\n\n" })),
     editorProps: {
       attributes: {
         class: "brief-rich-editor",
@@ -44,8 +47,14 @@ export function BriefEditor({
     },
   });
   const [, update] = React.useReducer((n) => n + 1, 0);
+  const onChangeRef = React.useRef(onChange);
+  onChangeRef.current = onChange;
   React.useEffect(() => {
     if (!editor) return;
+    onChangeRef.current?.(
+      editor.getJSON(),
+      editor.getText({ blockSeparator: "\n\n" }),
+    );
     editor.on("transaction", update);
     return () => {
       editor.off("transaction", update);

@@ -1,7 +1,10 @@
 import type {
+  AnswerSuggestion,
   OptimizeResult,
   Project,
+  Plan,
   ProjectSummary,
+  Question,
 } from "./types";
 
 export class ApiError extends Error {
@@ -14,7 +17,7 @@ export class ApiError extends Error {
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     credentials: "include",
@@ -67,13 +70,16 @@ export const api = {
   },
 
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
+  retryOperation: (id: string, operation: string) => request<Project>(`/api/projects/${id}/operations/${operation}/retry`, { method: "POST" }),
 
   createProject: (payload: {
     name?: string;
     client_name?: string;
     request_text?: string;
-  }) =>
-    request<Project>("/api/projects", {
+    currency?: string;
+    rate_per_inr?: number;
+  }, background = false) =>
+    request<Project>(`/api/projects${background ? "?async=true" : ""}`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -89,6 +95,10 @@ export const api = {
       name?: string;
       client_name?: string;
       client_budget_inr?: number;
+      currency?: string;
+      rate_per_inr?: number;
+      conversion_rate?: number;
+      status?: string;
     },
   ) =>
     request<Project>(`/api/projects/${id}`, {
@@ -99,9 +109,26 @@ export const api = {
   deleteProject: (id: string) =>
     request<void>(`/api/projects/${id}`, { method: "DELETE" }),
 
-  analyzeRequest: (id: string, text: string) =>
+  generatePlan: (id: string, phase?: string) =>
+    request<Project>(`/api/projects/${id}/plan${phase ? `?phase=${encodeURIComponent(phase)}` : ""}`, { method: "POST" }),
+
+  cancelPlanGeneration: (id: string) =>
+    request<Project>(`/api/projects/${id}/plan/generation`, { method: "DELETE" }),
+
+  editPlan: (id: string, plan: Plan, revision: string, release = {}, resolve = {}) =>
+    request<Project>(`/api/projects/${id}/plan`, {
+      method: "PATCH", body: JSON.stringify({ plan, revision, release, resolve }),
+    }),
+
+  savePlan: (id: string, plan: Plan, revision: string) =>
+    request<Project>(`/api/projects/${id}/plan?revision=${revision}`, { method: "PUT", body: JSON.stringify(plan) }),
+
+  usePlanRevision: (id: string, revisionId: string, revision: string) =>
+    request<Project>(`/api/projects/${id}/plan/history/${revisionId}/use?revision=${encodeURIComponent(revision)}`, { method: "POST" }),
+
+  analyzeRequest: (id: string, text: string, background = false) =>
     request<Project>(
-      `/api/projects/${id}/request`,
+      `/api/projects/${id}/request${background ? "?async=true" : ""}`,
       {
         method: "POST",
         body: JSON.stringify({ text }),
@@ -113,9 +140,9 @@ export const api = {
       method: "DELETE",
     }),
 
-  reanalyze: (id: string) =>
+  reanalyze: (id: string, background = false) =>
     request<Project>(
-      `/api/projects/${id}/reanalyze`,
+      `/api/projects/${id}/reanalyze${background ? "?async=true" : ""}`,
       { method: "POST" },
     ),
 
@@ -134,23 +161,34 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  suggestAnswer: (projectId: string, questionId?: string) =>
+    request<{ items: AnswerSuggestion[] }>(
+      `/api/collaboration/owner/${projectId}/suggestions${questionId ? `?question_id=${encodeURIComponent(questionId)}` : ""}`,
+    ),
+
   updateQuestion: (id: string, payload: Record<string, unknown>) =>
     request(`/api/questions/${id}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
 
+  shareQuestions: (projectId: string, questionIds: string[], shared = true, memberIds?: string[]) =>
+    request<{ questions: Question[] }>(`/api/projects/${projectId}/questions/share`, {
+      method: "POST",
+      body: JSON.stringify({ question_ids: questionIds, shared, ...(memberIds === undefined ? {} : { member_ids: memberIds }) }),
+    }),
+
   deleteQuestion: (id: string) =>
     request<void>(`/api/questions/${id}`, { method: "DELETE" }),
 
-  addResponse: (projectId: string, text: string) =>
+  addResponse: (projectId: string, text: string, background = false) =>
     request<{
       answered: { code: string; text: string; answer: string }[];
       conflicts: { field: string }[];
       scope_changes: { feature: string; type: string }[];
       new_questions: string[];
       project: Project;
-    }>(`/api/projects/${projectId}/responses`, {
+    }>(`/api/projects/${projectId}/responses${background ? "?async=true" : ""}`, {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
@@ -206,10 +244,17 @@ export const api = {
     projectId: string,
     sections: Record<string, unknown>,
     edited_fields: string[],
+    base_revision?: string,
   ) =>
     request(`/api/projects/${projectId}/brief`, {
       method: "PATCH",
-      body: JSON.stringify({ sections, edited_fields }),
+      body: JSON.stringify({ sections, edited_fields, base_revision }),
+    }),
+
+  setBriefSharing: (projectId: string, shared: boolean) =>
+    request<Project>(`/api/projects/${projectId}/brief/sharing`, {
+      method: "PATCH",
+      body: JSON.stringify({ shared }),
     }),
 
   decideBriefSuggestion: (projectId: string, decision: "accept" | "reject") =>
@@ -222,6 +267,16 @@ export const api = {
     request<{ text: string }>(`/api/projects/${projectId}/brief/share-review`, {
       method: "POST",
       body: JSON.stringify({ kind, text, version_id: versionId }),
+    }),
+
+  askBrief: (projectId: string, question: string, history: { role: "user" | "assistant"; content: string }[] = []) =>
+    request<{
+      assessment: "supported" | "partly_supported" | "contradicted" | "not_enough_information";
+      answer: string;
+      evidence: { reference: string; label: string; content: string }[];
+    }>(`/api/projects/${projectId}/brief/ask`, {
+      method: "POST",
+      body: JSON.stringify({ question, history }),
     }),
 
   approveBrief: (projectId: string, note: string) =>

@@ -11,13 +11,21 @@ export function RichDocument({ document }: { document: JSONContent }) {
         if (mark.type === "bold") content = <strong>{content}</strong>;
         if (mark.type === "italic") content = <em>{content}</em>;
         if (mark.type === "strike") content = <s>{content}</s>;
+        if (mark.type === "underline") content = <u>{content}</u>;
         if (mark.type === "code") content = <code>{content}</code>;
+        if (mark.type === "link" && typeof mark.attrs?.href === "string") {
+          const href = mark.attrs.href.trim();
+          if (/^(https?:|mailto:|tel:|\/|#)/i.test(href)) {
+            content = <a href={href} target="_blank" rel="noopener noreferrer">{content}</a>;
+          }
+        }
       }
       return <React.Fragment key={key}>{content}</React.Fragment>;
     }
-    if (node.type === "heading") return node.attrs?.level === 1
-      ? <h1 key={key}>{children}</h1>
-      : <h2 key={key}>{children}</h2>;
+    if (node.type === "heading") {
+      const level = Number(node.attrs?.level);
+      return React.createElement(`h${level >= 1 && level <= 6 && Number.isInteger(level) ? level : 2}`, { key }, children);
+    }
     if (node.type === "bulletList") return <ul key={key}>{children}</ul>;
     if (node.type === "orderedList") return <ol key={key} start={node.attrs?.start}>{children}</ol>;
     if (node.type === "listItem") return <li key={key}>{children}</li>;

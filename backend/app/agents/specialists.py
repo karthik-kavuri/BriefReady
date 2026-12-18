@@ -27,7 +27,7 @@ from app.services import (
 )
 from app.services.evidence import scope_intent, validate_quote
 from app.services.input_guard import mask_directives
-from app.services.rules import _fmt_inr
+from app.services import currency
 
 
 def _ms(t0: float) -> int:
@@ -389,18 +389,21 @@ class ConflictResolutionAgent(BaseAgent):
         ex = state.extraction_obj
         detected: list[dict[str, Any]] = []
 
+        code = ctx.budget_constraints.get("currency", "INR")
+        currency.normalize_budget(ex, code)
         prev_budget_req = next(
             (r for r in ctx.confirmed_requirements if r["field"] == "budget" and r.get("value")), None,
         )
         prev_budget = ctx.budget_constraints.get("client_budget_paise")
         new_budget = ex.budget_paise
         if not new_budget and prev_budget:
-            new_budget, _ = extraction_service.stated_budget_change(ex)
+            _, quoted_change = extraction_service.stated_budget_change(ex)
+            new_budget, _ = currency.quoted_amount(quoted_change, code)
         if prev_budget and new_budget and prev_budget != new_budget:
             detected.append({
                 "field": "budget",
-                "previous_value": _fmt_inr(prev_budget),
-                "new_value": _fmt_inr(new_budget),
+                "previous_value": currency.format_amount(prev_budget, code),
+                "new_value": currency.format_amount(new_budget, code),
                 "previous_quote": (prev_budget_req or {}).get("quote", ""),
                 "new_quote": ex.budget_quote,
             })
@@ -564,6 +567,7 @@ class BudgetIntelligenceAgent(BaseAgent):
                 budget=budget,
                 optional=optional,
                 current_total=current_total,
+                currency=ctx.budget_constraints.get("currency", "INR"),
             )
             res_dict = result.as_dict()
             res_dict["current_total_paise"] = current_total
@@ -778,7 +782,7 @@ class QualityReviewAgent(BaseAgent):
                 execution_mode=ExecutionMode.INDEPENDENT.value,
                 instruction_summary=get_prompt("brief_consistency_review").summary(),
                 status=AgentStatus.FALLBACK if fallbacks else AgentStatus.COMPLETED,
-                model_used=telemetry.get("stage_models", {}).get("sharing_review", ai.model_name(review=True)),
+                model_used=telemetry.get("stage_models", {}).get("sharing_review", ai.model_name(review=True, stage="sharing_review")),
                 fallback_used=bool(fallbacks),
                 duration_ms=_ms(t0), llm_calls=1,
                 validation_passed=approved,

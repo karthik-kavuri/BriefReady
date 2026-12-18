@@ -105,3 +105,15 @@ def is_optional(name: str, canonical_key: str = "") -> bool:
 
 def default_priority(name: str, canonical_key: str = "") -> int:
     return PRIORITY_BY_DEFAULT.get(_base_key(name, canonical_key), 3)
+
+
+def project_hint(project, name: str, canonical_key: str = "") -> tuple[int, str]:
+    from decimal import Decimal
+    from app.services.currency import minor, major
+    amount, reason = hint_for(name, canonical_key)
+    if project.currency == "INR":
+        return amount, reason
+    if not project.rate_per_inr:
+        return 0, f"Enter a {project.currency} estimate or set a planning exchange rate."
+    converted = minor(major(amount, "INR") * Decimal(project.rate_per_inr), project.currency)
+    return converted, f"Standard planning estimate converted using your {project.currency} rate."

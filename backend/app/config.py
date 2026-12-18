@@ -21,13 +21,18 @@ class Settings(BaseSettings):
     # Set to the frontend origin when the API is served cross-site.
     allowed_origins: str = "http://localhost:3000"
 
+    collaboration_key: str = ""
+
     # --- AI provider ----------------------------------------------------
     ai_provider: Literal["gemini", "adaption"] = "adaption"
     adaption_api_key: str = ""
     adaption_model: str = "glm-5.3-flash"
     adaption_review_model: str = ""
+    adaption_sharing_review_model: str = ""
+    adaption_sharing_review_fallback_model: str = ""
     adaption_fallback_model: str = "gemma-4-26b-a4b-it"
     adaption_timeout_seconds: float = 120.0
+    adaption_sharing_review_timeout_seconds: float = 20.0
     adaption_max_output_tokens: int = 8192
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
@@ -41,7 +46,6 @@ class Settings(BaseSettings):
     # --- Limits ---------------------------------------------------------
     max_request_chars: int = 8000
     rate_limit_per_minute: int = 40
-
 
 @lru_cache
 def get_settings() -> Settings:

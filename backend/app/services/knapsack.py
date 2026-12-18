@@ -7,6 +7,8 @@ at O(n * max_value) instead of O(capacity).
 """
 from __future__ import annotations
 
+from app.services.currency import format_amount
+
 from dataclasses import dataclass, field
 
 MAX_FEATURES = 60
@@ -66,6 +68,7 @@ def optimize(
     optional: list[Item],
     current_total: int | None = None,
     dependencies: dict[str, list[str]] | None = None,
+    currency: str = "INR",
 ) -> OptimizationResult:
     """Select optional features that maximise total priority within budget.
 
@@ -115,8 +118,8 @@ def optimize(
             optimized_total=essential_total,
             capacity=budget,
             reason=(
-                f"Essential features already cost {_inr(essential_total)} against a budget of "
-                f"{_inr(budget)}. Scope or budget must be renegotiated."
+                f"Essential features already cost {format_amount(essential_total, currency)} against a budget of "
+                f"{format_amount(budget, currency)}. Scope or budget must be renegotiated."
             ),
             notes=["Essential features are never removed automatically."],
         )
@@ -209,9 +212,9 @@ def optimize(
     savings = max(0, savings)
 
     reason = (
-        f"Keep all essential features ({_inr(essential_total)}) and "
+        f"Keep all essential features ({format_amount(essential_total, currency)}) and "
         f"{'select ' + ', '.join(selected) if selected else 'no optional features'}. "
-        f"Total {_inr(optimized_total)} of {_inr(budget)}, leaving {_inr(remaining)}."
+        f"Total {format_amount(optimized_total, currency)} of {format_amount(budget, currency)}, leaving {format_amount(remaining, currency)}."
     )
     if deferred:
         reason += f" Deferred: {', '.join(deferred)}."
@@ -230,8 +233,3 @@ def optimize(
         notes=notes,
         dependency_adjustments=adjustments,
     )
-
-
-def _inr(paise: int) -> str:
-    rupees = round(paise / 100)
-    return f"INR {rupees:,}"

@@ -2,20 +2,22 @@
 
 import * as React from "react";
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   ChevronDown,
   History,
   MessagesSquare,
 } from "lucide-react";
-import type { Project } from "@/lib/types";
-import { cn, dateLabel, inr } from "@/lib/utils";
+import type { Conflict, Project, ScopeChange } from "@/lib/types";
+import { cn, dateLabel, formatMoney } from "@/lib/utils";
 import { Badge, Button, Card, SectionLabel } from "@/components/ui/primitives";
 import { EmptyState, Evidence, SearchField } from "@/components/bits";
 
-export function ResponsesTab({ project }: { project: Project }) {
+export function ResponsesTab({ project, renderChange, renderConflict }: {
+  project: Project;
+  renderChange: (change: ScopeChange) => React.ReactNode;
+  renderConflict: (conflict: Conflict) => React.ReactNode;
+}) {
   const [query, setQuery] = React.useState("");
-  const [open, setOpen] = React.useState<Record<string, boolean>>({});
+  const [open, setOpen] = React.useState<Record<string, boolean>>(() => project.responses.length ? { [project.responses[0].id]: true } : {});
 
   const [filter, setFilter] = React.useState("all");
   const responses = project.responses
@@ -127,6 +129,7 @@ export function ResponsesTab({ project }: { project: Project }) {
             const conflicts = project.conflicts.filter(
               (c) => c.response_id === r.id,
             );
+            const facts = project.requirements.filter((req) => req.source_id === r.id);
             const isOpen = !!open[r.id];
 
             return (
@@ -231,82 +234,21 @@ export function ResponsesTab({ project }: { project: Project }) {
                         </ul>
                       </div>
                     )}
-                    <p className="rounded-xl bg-[#e7f1ed] p-3 text-sm">
-                      Applied estimate change{" "}
-                      <strong className="ml-2">
-                        {inr(
-                          changes.reduce(
-                            (n, c) => n + (c.applied_cost_delta ?? 0),
-                            0,
-                          ),
-                        )}
-                      </strong>
-                    </p>
-                    {changes.length ? (
-                      <div>
-                        <SectionLabel>Scope decisions</SectionLabel>
-                        <ul className="mt-1.5 space-y-1">
-                          {changes.map((c) => (
-                            <li
-                              key={c.id}
-                              className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg/30 px-2.5 py-1.5"
-                            >
-                              {c.change_type === "add" ? (
-                                <ArrowUpRight className="h-3 w-3 text-accent" />
-                              ) : (
-                                <ArrowDownRight className="h-3 w-3 text-danger" />
-                              )}
-                              <span className="text-[13px] text-ink">
-                                {c.feature_name}
-                              </span>
-                              <Badge
-                                tone={
-                                  c.decision === "yes"
-                                    ? "accent"
-                                    : c.decision === "no"
-                                      ? "danger"
-                                      : c.decision === "later"
-                                        ? "info"
-                                        : "warn"
-                                }
-                              >
-                                {c.decision === "pending"
-                                  ? "undecided"
-                                  : c.decision}
-                              </Badge>
-                              {c.price_impact_paise ? (
-                                <span className="mono text-[12px] text-faint">
-                                  {c.price_impact_label}
-                                </span>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-
-                    {conflicts.length ? (
-                      <div>
-                        <SectionLabel>Conflicts raised</SectionLabel>
-                        <ul className="mt-1.5 space-y-1">
-                          {conflicts.map((c) => (
-                            <li
-                              key={c.id}
-                              className="rounded-lg border border-warn/25 bg-warn/[0.05] px-2.5 py-1.5 text-[13px] text-ink"
-                            >
-                              {c.field.replace(/_/g, " ")}: {c.previous_value} →{" "}
-                              {c.new_value}
-                              <Badge
-                                tone={c.status === "open" ? "warn" : "neutral"}
-                                className="ml-2"
-                              >
-                                {c.status}
-                              </Badge>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
+                    {!!facts.length && <div>
+                      <SectionLabel>Findings from this reply</SectionLabel>
+                      <ul className="mt-2 space-y-2 text-sm">
+                        {facts.map((fact) => <li key={fact.id}>{fact.title} · {fact.value || fact.category} {fact.status === "superseded" && <Badge>Superseded</Badge>}</li>)}
+                      </ul>
+                    </div>}
+                    {!!changes.length && <section className="space-y-2">
+                      <SectionLabel>Scope decisions</SectionLabel>
+                      {changes.map(renderChange)}
+                      <p className="text-sm text-muted">Applied estimate change <strong>{formatMoney(changes.reduce((sum, change) => sum + change.applied_cost_delta, 0), project.currency, project.currency_digits)}</strong></p>
+                    </section>}
+                    {!!conflicts.length && <section className="space-y-2">
+                      <SectionLabel>Contradictions</SectionLabel>
+                      {conflicts.map(renderConflict)}
+                    </section>}
                   </div>
                 ) : null}
               </Card>

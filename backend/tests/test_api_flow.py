@@ -216,11 +216,11 @@ def test_session_isolation(client):
     assert client.get(f"/api/projects/{pid}").status_code == 200
 
     with TestClient(app) as stranger:
-        assert stranger.get(f"/api/projects/{pid}").status_code == 404
-        assert stranger.get("/api/projects").json()["projects"] == []
-        assert stranger.patch(f"/api/projects/{pid}", json={"name": "hacked"}).status_code == 404
-        assert stranger.delete(f"/api/projects/{pid}").status_code == 404
-        assert stranger.post(f"/api/projects/{pid}/optimize").status_code == 404
+        assert stranger.get(f"/api/projects/{pid}").status_code == 401
+        assert stranger.get("/api/projects").status_code == 401
+        assert stranger.patch(f"/api/projects/{pid}", json={"name": "hacked"}).status_code == 401
+        assert stranger.delete(f"/api/projects/{pid}").status_code == 401
+        assert stranger.post(f"/api/projects/{pid}/optimize").status_code == 401
 
 
 def test_validation_errors(client):

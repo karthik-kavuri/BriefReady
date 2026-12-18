@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ChevronsDownUp,
   ChevronsUpDown,
@@ -56,13 +57,28 @@ export function RequestTab({
   const [clearOpen, setClearOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(project.request.text);
-  const [busy, setBusy] = React.useState(false);
+  const [sending, setBusy] = React.useState(false);
+  const analysing = ["analyze_request", "reanalyze"].includes(project.operation?.kind ?? "") &&
+    ["queued", "running"].includes(project.operation?.status ?? "");
+  const busy = sending || analysing;
+  const [revisionBeingAnalysed, setRevisionBeingAnalysed] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (revisionBeingAnalysed !== null && project.request.seq > revisionBeingAnalysed) {
+      setEditing(false);
+      setRevisionBeingAnalysed(null);
+    }
+  }, [project.request.seq, revisionBeingAnalysed]);
   const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
 
   const [selected, setSelected] = React.useState<Requirement | null>(null);
+  const evidenceId = useSearchParams().get("requirement");
+  React.useEffect(() => {
+    if (evidenceId) setSelected(project.requirements.find(row => row.id === evidenceId) ?? null);
+  }, [evidenceId, project.requirements]);
+
   const [sourceWidth, setSourceWidth] = React.useState(39);
   const splitRef = React.useRef<HTMLDivElement>(null);
   const evidenceSource = selected?.source_id
@@ -94,14 +110,9 @@ export function RequestTab({
     setBusy(true);
     setError(null);
     try {
-      const p = await api.analyzeRequest(project.id, text);
+      const p = await api.analyzeRequest(project.id, text, true);
+      setRevisionBeingAnalysed(project.request.seq);
       onChange(p);
-      setEditing(false);
-      push({
-        title: "Request analysed",
-        description: summaryFor(p),
-        tone: "success",
-      });
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       setError(message || "This request could not be analysed.");
@@ -119,13 +130,8 @@ export function RequestTab({
     setBusy(true);
     setError(null);
     try {
-      const p = await api.reanalyze(project.id);
+      const p = await api.reanalyze(project.id, true);
       onChange(p);
-      push({
-        title: "Re-analysed",
-        description: summaryFor(p),
-        tone: "success",
-      });
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       setError(message || "This request could not be re-analysed.");
@@ -142,6 +148,7 @@ export function RequestTab({
   if (!hasRequest && !editing) {
     return (
       <div className="mx-auto max-w-2xl">
+        <RequestHistory project={project} busy={busy} onUse={(text) => void analyse(text)} />
         <PasteBox
           onSubmit={analyse}
           loading={busy}
@@ -204,10 +211,8 @@ export function RequestTab({
             Open editable brief
           </Button>
         </Link>
-        <Link href={`/projects/${project.id}?tab=clarification`}>
-          <Button variant="outline" size="sm">
-            Client questions
-          </Button>
+        <Link href={`/projects/${project.id}?tab=clarification&view=questions`}>
+          <Button variant="outline" size="sm">Open questions</Button>
         </Link>
       </div>
       {error ? (
@@ -215,6 +220,7 @@ export function RequestTab({
           {error}
         </Alert>
       ) : null}
+      <RequestHistory project={project} busy={busy} onUse={(text) => void analyse(text)} />
       <div
         ref={splitRef}
         className="request-split"
@@ -515,11 +521,33 @@ export function RequestTab({
   );
 }
 
-function summaryFor(p: Project): string {
-  const c = p.requirements.filter((r) => r.status === "active" && r.category === "confirmed").length;
-  const u = p.requirements.filter((r) => r.status === "active" && r.category === "unclear").length;
-  const m = p.requirements.filter((r) => r.status === "active" && r.category === "missing").length;
-  return `${c} confirmed · ${u} unclear · ${m} missing · ${p.questions.length} questions ready`;
+function RequestHistory({
+  project,
+  busy,
+  onUse,
+}: {
+  project: Project;
+  busy: boolean;
+  onUse: (text: string) => void;
+}) {
+  if (project.request.versions <= 1) return null;
+  return (
+    <details className="mb-4 rounded-xl border border-line bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-medium">Request history</summary>
+        <p className="mt-2 text-xs text-muted">Using an earlier request analyses it as a new revision; existing work remains in its own history.</p>
+        <div className="mt-3 space-y-3">{project.sources.filter((source) => source.kind === "request").map((source) =>
+          <details key={source.id} className="rounded-lg border border-line p-3">
+            <summary className="cursor-pointer">{source.seq === 1 ? "Original client message" : `Revision ${source.seq - 1}`}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-muted">{source.text || "Request cleared."}</p>
+            {source.seq !== project.request.seq && source.text.trim() ? (
+              <Button className="mt-3" size="sm" variant="secondary" disabled={busy}
+                onClick={() => onUse(source.text)}>Use this request</Button>
+            ) : source.seq === project.request.seq ? (
+              <p className="mt-2 text-xs font-medium text-accent">Current request</p>
+            ) : null}
+          </details>)}</div>
+    </details>
+  );
 }
 
 function RequirementCard({

@@ -1,349 +1,143 @@
 # BriefReady
 
-**Turn a vague client request into an evidence-backed, editable project brief.**
+<img src="frontend/public/briefready-logo.png" alt="BriefReady logo" width="96">
 
-BriefReady keeps the original message, separates what the client actually said from
-what is vague or missing, asks prioritised questions, tracks the reply, and turns the
-agreed facts into a brief, a deliverables checklist and a cost model. No login, no
-client portal. Paste the text as it arrived.
+**Turn a client request into an agreed brief and a plan you can deliver.**
 
-> Round 2 (The Build) submission — We Code Coders / TryHackingMe.
-> Solo project by Kavuri Karthik (Team Nexus).
+BriefReady gives freelancers and small teams one place to clarify requirements, estimate work, manage scope, publish a brief, and track delivery with clients. Each accepted decision can update the estimate, working brief, and implementation plan, with a source trail for later review.
 
-![BriefReady redesigned workspace](docs/screenshots/dashboard-desktop.jpg)
+[Hosted application](https://briefready-workspace.vercel.app/) · [Source repository](https://github.com/karthik-kavuri/BriefReady) · [Round 3 product PDF](output/round3-final/BriefReady_Round3_Final_Product.pdf) · [Submission bundle](output/round3-final/BriefReady_Round3_Submission_Pack.zip) · [Testing report](TESTING_REPORT.md) · [Submission answers](SUBMISSION_ANSWERS.md)
 
----
+The public service and GitHub main were reachable on 18 December 2026 and pointed to release `4af0148`. The Round 3 workflow and screenshots describe the newer local checkout. Use the local walkthrough below to try that build.
 
-## What works today
+## Workspaces
 
-### Mandatory workflow (implemented end to end)
-
-| Step | Behaviour |
+| Freelancer | Client |
 | --- | --- |
-| Paste request | The verbatim text is stored as an immutable request snapshot. Max 8,000 characters. Greetings, small talk and topics with no analysable work are rejected before any brief is created. |
-| Analyse | Each item is **Confirmed**, **Unclear** or **Missing**. Confirmed/unclear/excluded items keep an exact character-for-character quotation and source offsets. Missing decisions never carry a quote because nothing was said. |
-| Review evidence | Every quote is rendered next to the finding. Vague wording ("modern", "quickly"), conditionals ("might add") and negations ("do not need login") are classified, not guessed. |
-| Clarify | Prioritised questions (1–5) are generated from the actual findings, not a fixed script. Questions can be edited, reprioritised, hidden, deleted or copied. Copy all unanswered questions in one click. |
-| Paste reply | The full reply is stored in Response History. Answers are matched to open questions, and the matched quote is kept as evidence. |
-| Working brief | Budget, deadline, hosting, content ownership, payment provider and other answers become confirmed requirements. Unanswered decisions stay **To be confirmed**. |
-| Deliverables | A checklist with client-confirmed and proposed items. Ticking an item records delivery only; it never changes scope. |
-| Agree | The brief can be edited by hand, copied, approved and versioned. Approved versions are immutable snapshots with a note. |
-| Costs | Feature-level estimates in integer paise, essential/optional flags, editable prices, and a 0/1-knapsack recommendation under the client budget. Nothing is applied without approval. |
+| Sign up and return to a private project dashboard. | Make a client account and connect each project with its issued token and password. |
+| Submit a client request, review confirmed or excluded scope and source quotes, then resolve prioritized clarification questions. | See questions and progress when permitted. Choose an AI answer draft, edit it, and submit it explicitly. |
+| Review conflicts and pending scope changes; adjust estimates and apply a budget recommendation if appropriate. | A submitted answer is attributed to its author. Compatible answers update project facts; conflicting changes remain in review. |
+| Edit the working brief, track deliverables, download a PDF, and see shared brief revisions and approvals. | Read or download the shared brief, approve its exact revision, or request changes when permitted. |
+| Generate and edit phases, tasks, subtasks, dependencies and acceptance criteria. Track completion and review planner revisions. | Follow permitted phases or tasks and use the project chat, activity, and personal change history when enabled. |
+| Create a group and issue memberships with individual permissions; suspend or rotate access. | Preview and reverse eligible changes you authored. Later accepted decisions or approvals can block reversal. |
 
-### Three genuine innovations
+### How the pieces fit
 
-1. **Evidence-Locked Adaptive Clarification** — every confirmed or unclear claim is
-   bound to a verified substring of the source. The AI cannot introduce a finding
-   whose quote is not in the text. Negation/conditional/uncertain wording can only
-   downgrade a claim, never upgrade it. Missing decisions are feature-gated: a
-   payment-gateway question is only asked when payments were requested.
-2. **Version-Aware Scope Intelligence** — later messages are parsed into individual
-   add/remove proposals. Each proposal needs its own **Yes / No / Review later**
-   decision; nothing is auto-applied. Explicit deliverable lists ("deliverables should
-   include…") are treated as clarification, while an instruction to "Add X" still
-   requires a decision. Conflicting facts (e.g. budget ₹40,000 → ₹35,000) open a
-   conflict that must be resolved; the stored value is never silently overwritten.
-3. **0/1 Knapsack budget optimisation** — essential features are reserved first, then
-   optional features are selected to maximise priority value under the remaining
-   budget. The DP runs over the priority-value dimension with bitmask
-   reconstruction, deterministic tie-breaking (max value → min cost → fewest
-   features → alphabetical), and stable ordering. The result is a proposal with an
-   Apply button.
-
----
-
-## Architecture
-
-```
-Browser
-  │  same-origin /api/*
-  ▼
-Next.js 15 (App Router, TypeScript, Tailwind)   :3000
-  │  server-side rewrite (BACKEND_URL)
-  ▼
-FastAPI + Pydantic + SQLAlchemy                 :8000
-  │
-  ├── one agent orchestrator + versioned feature-prompt registry
-  ├── deterministic tools: rules, evidence, pricing, knapsack, questions
-  ├── Adaption AI structured output (GLM 5.3 Flash; optional Gemini support)
-  ├── evidence gate + semantic support gate
-  └── SQLite (WAL, foreign keys ON, Alembic migrations)
+```mermaid
+flowchart LR
+  F[Freelancer browser] --> N[Next.js App Router]
+  C[Client browser] --> N
+  N -->|same-origin API proxy| B[FastAPI]
+  B --> G[Account, project and permission checks]
+  G --> D[(SQLite + Alembic)]
+  G --> J[Background jobs and agent orchestrator]
+  J --> A[Adaption or Gemini]
+  A --> V[Structured output and evidence checks]
+  V --> D
+  B -->|permission-filtered snapshots and live events| N
 ```
 
-The orchestrator runs feature-specific agents for extraction, evidence
-verification, clarification, conflicts, scope, deliverables, pricing, the brief
-and final review. Validated plans are applied by `workspace.py`, the single state
-writer; AI never writes project rows directly. A model failure falls back to the
-deterministic rules and shows only a generic review warning, never AI activity. The
-product remains the
-Round 2 tabbed workspace: there is no separate agent dashboard or chatbot. See
-[agentic verification](docs/AGENTIC_ENGINE.md).
+The frontend uses Next.js 15.5.29, React 19, TypeScript, Tailwind CSS, Radix UI, Tiptap, Recharts, and pdfmake. The backend uses Python, FastAPI, Pydantic, SQLAlchemy, Alembic, and HTTPX. SQLite stores account and session records, projects and evidence, budgets, brief and plan revisions, collaboration, suggestions, and agent/job state. It uses WAL and foreign keys. The documented hosted stack is Vercel and Railway with persistent SQLite storage.
 
-The frontend proxy keeps the anonymous `br_session` cookie first-party, so there is no
-cross-site CORS in the browser and no session token in local storage. The cookie is
-`HttpOnly`, `SameSite=Lax`, 180 days, and `Secure` when `COOKIE_SECURE=true`.
+The orchestrator routes intake, extraction, question generation and replies, planning, document synthesis, and stakeholder suggestions to specialized stages. Pydantic validates the response shape. The backend checks exact evidence, supported meaning, operation IDs, current revisions, and the requester’s access before persistence. Costs use integer minor units, and optional-feature selection uses a deterministic knapsack calculation. Human actions authorize paid scope and immutable approvals. Live events prompt each workspace to fetch its own permission-filtered view.
 
-**Why two services?** It keeps the Python extraction/validation core separate from the
-UI and makes the evidence guarantees testable without a browser. It is also the
-architecture promised in the Round 1 review.
-
-### Project layout
-
-```
-backend/
-  app/
-    main.py            FastAPI app, cookie/session wiring, migrations on startup
-    config.py          environment settings
-    db.py              engine, SQLite pragmas, Alembic bootstrap
-    models.py          11 SQLAlchemy tables
-    schemas.py         Pydantic request/response validation
-    serializers.py     API JSON contract
-    session.py         anonymous session cookie
-    ratelimit.py       in-process request limiting
-    routers/           projects, clarify, money, brief
-    agents/
-      prompts.py       versioned feature-prompt registry and system resolver
-      graph.py         feature dependencies and execution modes
-      intake_pipeline.py  separate serial GenAI intake gate; runs before orchestration
-      specialists.py   extraction, evidence, clarification, conflict, scope,
-                       deliverables, pricing, brief and quality agents
-      orchestrator.py  stages, concurrency, validation plans, run persistence
-      tools.py         registered deterministic tools
-    services/
-      rules.py         deterministic extractor, lexicon, missing-decision library
-      evidence.py      quote validation, clause-level conditionals, semantic support
-      ai.py            Adaption AI (GLM 5.3 Flash) & Gemini structured-output clients
-      extraction.py    hybrid merge with evidence + semantic gates
-      intake.py        deterministic request-intake gate and model-result validation
-      questions.py     question generation and per-field dedupe
-      pricing.py       feature hints, essential/optional defaults
-      knapsack.py      0/1 knapsack optimiser
-      jobs.py          background analysis runner
-      workspace.py     all state transitions, brief composition, conflicts
-  alembic/             migrations 0001-0004
-  tests/               237 tests
-frontend/
-  app/                 dashboard, project list, project workspace
-  components/tabs/     overview, request, clarification, responses, costs, brief
-  components/ui/       hand-written shadcn-style primitives (Radix + CVA)
-  lib/api.ts           typed client for every endpoint
-  lib/types.ts         payload contract mirrored from serializers.py
-docs/                  evaluation, agentic verification, deployment, feature checklist, Round 2 report
-```
-
----
-
-## Data model
-
-All money is stored as **integer paise** (`INR × 100`). Foreign keys cascade on delete.
-SQLite runs with `journal_mode=WAL` and `foreign_keys=ON`.
-
-| Table | Purpose |
+| Path | Contents |
 | --- | --- |
-| `sessions` | Anonymous browser session; no PII. |
-| `projects` | Name, status, client budget, analysis state, last model used. |
-| `request_snapshots` | Every verbatim request version. |
-| `requirements` | Confirmed/unclear/missing/excluded findings with quote offsets, origin and supersession status. |
-| `questions` | Prioritised clarification questions, answers, evidence quote and dismissal flag. |
-| `client_responses` | Full reply text with sequence number. |
-| `conflicts` | Old vs new values, both quotes, open/resolved state. |
-| `scope_changes` | Add/remove proposals, price impact, individual decision, applied flag. |
-| `pricing_features` | Feature estimates, essential/optional, included flag, reason, priority. |
-| `brief_versions` | Draft + immutable approved snapshots with edited-field markers. |
-| `deliverables` | Checklist items with client-confirmed/proposed origin and done flag. |
+| `frontend/app`, `frontend/components`, `frontend/lib` | Routes, project and client UI, data contracts and API wiring |
+| `backend/app/routers`, `backend/app/services` | Account and project APIs, collaboration, evidence, plans, pricing and revisions |
+| `backend/app/agents` | Shared orchestration, stage prompts, schemas and specialist logic |
+| `backend/alembic`, `backend/tests` | Schema migrations and regression suite |
+| `backend/scripts/auth`, `scripts` | Isolated local demo seed, verification and document generation |
+| `docs`, `output/round3-final` | Historical project documentation and Round 3 evidence |
 
-Each project belongs to exactly one session. A foreign project returns **404**, not 403,
-so IDs cannot be enumerated.
+## Run the local build
 
----
-
-## API
-
-Interactive docs: `http://127.0.0.1:8000/api/docs` · OpenAPI JSON: `/api/openapi.json`.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/health` | Liveness, environment and revision. |
-| `GET` | `/api/projects` | List this session's projects (search `?q=`). |
-| `POST` | `/api/projects` | Create and analyse a project from `request_text`. |
-| `POST` | `/api/projects/sample` | Create the official sample scenario. |
-| `GET` | `/api/projects/{id}` | Full workspace payload. |
-| `PATCH` | `/api/projects/{id}` | Rename / set client name. |
-| `DELETE` | `/api/projects/{id}` | Delete the project and all children. |
-| `POST` | `/api/projects/{id}/request` | Replace the request and re-analyse (old snapshot preserved). |
-| `POST` | `/api/projects/{id}/reanalyze` | Re-run extraction on the current request. |
-| `POST` | `/api/projects/{id}/responses` | Store a client reply, match answers, open conflicts/scope changes. |
-| `POST` | `/api/projects/{id}/questions` | Add a manual question. |
-| `PATCH` | `/api/questions/{id}` | Edit text/priority/dismiss; material edits clear a stale answer. |
-| `DELETE` | `/api/questions/{id}` | Delete a question. |
-| `POST` | `/api/conflicts/{id}/resolve` | `keep_previous` or `accept_new` (leave open = `later`). |
-| `POST` | `/api/scope-changes/{id}/decision` | `yes`, `no`, `later`; applies only the approved change. |
-| `PUT` | `/api/projects/{id}/budget` | Set or clear the client budget (integer rupees). |
-| `POST` | `/api/projects/{id}/pricing` | Add a feature estimate. |
-| `PATCH` | `/api/pricing/{id}` | Edit price/name/included/essential. |
-| `POST` | `/api/projects/{id}/optimize` | Run the knapsack recommendation. |
-| `PATCH` | `/api/projects/{id}/brief` | Edit brief sections; marks them as manual edits. |
-| `POST` | `/api/projects/{id}/brief/refresh` | Rebuild the draft from current facts. |
-| `POST` | `/api/projects/{id}/brief/approve` | Freeze an immutable approved version. |
-| `GET` | `/api/projects/{id}/versions/{vid}` | Read a version snapshot. |
-| `GET` | `/api/projects/{id}/versions/{vid}/compare` | Diff a version against the current draft. |
-| `POST` | `/api/projects/{id}/versions/{vid}/restore` | Restore a version as the working draft. |
-| `POST` | `/api/projects/{id}/deliverables` | Add a checklist item. |
-| `PATCH` / `DELETE` | `/api/deliverables/{id}` | Tick or remove an item. |
-
-Errors are JSON `{ "detail": "..." }`. Validation errors are `422`; conflicts and
-illegal transitions are `409`; unknown or foreign resources are `404`.
-
----
-
-## Run it locally
-
-### Backend
+Prerequisites are Git, Python 3.13, Node.js with npm, and two terminals. The verification environment used Node 26.0.0 and npm 11.12.1. For the exact Round 3 build, extract the submission bundle and work from its root. The public repository link is the hosted baseline until Round 3 is published. Run the backend from `backend/` so its settings and local SQLite path resolve there.
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env          # optional; defaults work for localhost
-uvicorn app.main:app --reload --port 8000
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
 ```
 
-Alembic runs automatically at startup. Health check: <http://127.0.0.1:8000/api/health>.
+For a first-time environment, generate a Fernet key and place it at `COLLABORATION_KEY` in `backend/.env`. Keep that value private and stable. It protects retrievable membership credentials.
 
-### Frontend
+```bash
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+python -c 'from app.db import run_migrations; run_migrations()'
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Startup also runs Alembic migrations. The default local database is `backend/briefready.db`. Keep a backup before applying migrations to an existing database. Leave `COOKIE_SECURE=false` for local HTTP and use secure cookies over HTTPS in deployment.
+
+From the checkout root in terminal two:
 
 ```bash
 cd frontend
-npm install
-npm run dev                   # http://localhost:3000
+npm ci
+npm run dev
 ```
 
-Production:
+Open [http://localhost:3000](http://localhost:3000). The same-origin health URL is [http://localhost:3000/api/health](http://localhost:3000/api/health) and FastAPI docs are at [http://127.0.0.1:8000/api/docs](http://127.0.0.1:8000/api/docs). To use another API origin, set `BACKEND_URL` when starting dev or when building the frontend. Use a hostname consistently to preserve cookies.
+
+### AI configuration
+
+Set the desired credential in the server-side `backend/.env`; use placeholder text only in documentation.
+
+```dotenv
+AI_ENABLED=true
+AI_REQUIRED=false
+AI_PROVIDER=adaption
+ADAPTION_API_KEY=<your-server-side-key>
+ADAPTION_MODEL=glm-5.3-flash
+```
+
+Adaption is the default; set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL` to opt into Gemini. Optional review-model overrides and timeout settings are listed in [backend/.env.example](backend/.env.example). Restart the API after editing settings. With no key or `AI_ENABLED=false`, supported deterministic paths remain available. AI-backed suggestions need a provider. Set `AI_REQUIRED=true` for a real-provider acceptance run so unavailable AI cannot count as a pass. Keep project content and credentials off shared logs.
+
+### Isolated local judge accounts
+
+Stop your local backend, then run these commands from `backend/` in the active virtual environment. They target a disposable local database. Reuse the same Fernet key in `.env` on subsequent runs.
 
 ```bash
+export ENVIRONMENT=development DATABASE_URL=sqlite:////tmp/briefready-auth-test.db
+export AI_ENABLED=false AI_REQUIRED=false COOKIE_SECURE=false
+python scripts/auth/seed_test_accounts.py
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+| Entry | Email | Password |
+| --- | --- | --- |
+| Freelancer Login | `freelancer.test@briefready.local` | `BriefReady-Freelancer-2026!` |
+| Client Login | `client.test@briefready.local` | `BriefReady-Client-2026!` |
+| Add Project | Token `briefready-local-test-token-2026` | `BriefReady-Project-2026!` |
+
+The accounts use normal login and the seeded client already has one connection. To practice connecting, remove it from client settings, then select **Add Project** and enter the sample credentials. The isolated fixture tests account login and project access. For the full AI demonstration, enable your provider, start another project, and paste the bookshop request in [the testing report](TESTING_REPORT.md#replay). Use separate browser profiles for freelancer and client.
+
+### Checks and troubleshooting
+
+```bash
+# backend/
+python -m pytest -q
+
+# frontend/
 npm run build
+npm run typecheck
+npm run lint
 npm run start
 ```
 
-Set `BACKEND_URL` if the API is not on `http://127.0.0.1:8000`. The `/api` rewrite is in
-`frontend/next.config.mjs`.
+The production build, standalone types, and lint passed. The backend run had **377 passing tests**. See [the testing report](TESTING_REPORT.md) for real-provider, browser, and hosted evidence.
 
-### AI configuration (optional)
+- **401 or no workspaces**. Sign in again through the correct role and hostname. A password change revokes other sessions.
+- **403 or missing client features**. Verify the account’s role, the project membership, and the required section permissions.
+- **429**. A per-process rate limit was reached. Wait for the limit window before trying repeatedly.
+- **AI request pending**. Check the activity/status, provider configuration, and API health. Use the existing retry action for a failed job.
+- **API proxy unavailable**. Confirm that the backend responds on 8000 or rebuild with the intended `BACKEND_URL`.
 
-Select a provider in `backend/.env`. Keep API keys server-side and out of Git.
+## Limits and next steps
 
-```bash
-AI_PROVIDER=adaption
-ADAPTION_API_KEY=...
-ADAPTION_MODEL=glm-5.3-flash
-ADAPTION_TIMEOUT_SECONDS=25
-ADAPTION_MAX_OUTPUT_TOKENS=8192
-```
+External provider availability and ambiguous input affect AI performance. Suggestions can be withheld or retried. Estimates are editable planning figures. Account recovery and email verification, distributed processing and load testing, disaster recovery drills, and formal accessibility or usability studies remain future work. The roadmap starts with release parity and recovery, then adds dependency visualization, acceptance-test traceability, and saved budget scenarios.
 
-To use Gemini instead:
-
-```bash
-AI_PROVIDER=gemini
-GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-3.1-flash-lite
-GEMINI_TIMEOUT_SECONDS=20
-```
-
-Restart the backend after editing these settings. Model availability depends on the
-Adaption account. The integration uses Adaption's Chat Completions API with structured
-JSON output and disables completion storage. Adaption requests are not automatically
-retried, preventing duplicate credit usage after an uncertain response.
-
-The API does not expose the provider, model, agent runs or analysis diagnostics.
-Without the selected provider's key, the deterministic engine produces the analysis.
-AI findings pass the same evidence and semantic validation for both providers. Provider
-errors fall back to rules and surface only a generic review warning. Keys and raw
-upstream error bodies are never returned.
-
----
-
-## Tests
-
-```bash
-cd backend
-source .venv/bin/activate
-pytest -q
-```
-
-**237 tests pass** (agentic-engine run: 13 Dec 2026). Coverage includes:
-
-- full official workflow: analysis → replies → scope decisions → conflict → optimisation → brief approval/compare/restore;
-- request-intake rejection for greetings, small talk and topics with no analysable work, with the previous brief preserved on re-edit;
-- exact-quote offsets and fabricated-quote rejection;
-- negation, conditional, uncertainty and trailing-negation detection;
-- 12 unseen requests across different domains (invariant: every claim has an exact quote);
-- feature-gated missing decisions (no payments → no gateway question);
-- budget formats (`40,000`, `50k`, `1.2 lakh`, `2 crore`, `₹1,50,000`);
-- session isolation (foreign project → 404 for read, patch, delete, optimise);
-- immutable approved briefs and conflict-safe answer application.
-
-Frontend checks:
-
-```bash
-cd frontend
-npx tsc --noEmit
-npm run build
-```
-
-Details and honest limits: [`docs/EVALUATION.md`](docs/EVALUATION.md).
-
----
-
-## Design decisions worth knowing
-
-- **Deterministic first.** The rules engine is the guaranteed path. AI only adds
-  findings that survive validation; it never decides a budget or applies a change.
-- **No invented facts.** Missing decisions have no quotation. Unclear ones quote the
-  exact vague wording. Confirmed claims are exact substrings; offsets make the
-  evidence clickable.
-- **Answers are facts, but conflicts are not resolved by guessing.** A matched answer
-  becomes a confirmed requirement only after conflict detection; if the field has an
-  open contradiction, the old fact is retained until the user chooses.
-- **Scope changes are individual.** Yes / No / Review later per proposal. Accepting one
-  never decides another.
-- **Approved versions are immutable.** Later client messages update the draft, not the
-  approved snapshot. Manual edits are flagged and block silent regeneration.
-- **Money is integer paise.** No floats in pricing, totals or the optimiser.
-- **No login.** Projects are tied to a browser cookie. The UI warns that clearing
-  browser data can make projects unrecoverable.
-- **404 for foreign projects.** Isolation is enforced server-side on every route.
-
-## Honest limitations
-
-- Projects are **browser-bound** (anonymous cookie). There is no account recovery.
-- Production uses SQLite on a persistent Railway volume. Local development also uses SQLite. On an ephemeral host, the DB file (or a
-  managed Postgres URL) must be on persistent storage. See
-  [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
-- **Hybrid Adaption AI + deterministic fallback**: Adaption AI (`glm-5.3-flash`) is configured as the primary provider (migrated from Gemini to use available API credits). When the provider times out or is unavailable, the application discloses the fallback and runs the deterministic rules engine without faking AI output.
-- Estimates are illustrative, editable starting points — not market quotes.
-- No independent human feedback study or complete human-annotated F1 benchmark was run. The test suite measures invariants (quote validity, semantic gating, clause-level conditionals, isolation, and 1,000 randomized Knapsack comparisons).
-
-## AI use and contribution
-
-Kavuri Karthik is the named solo participant and supplied the product requirements and existing implementation. Development included assistance from Antigravity, Codex, and ChatGPT. The runtime app uses Adaption AI (`glm-5.3-flash`) when configured, and every AI output is independently verified against the source text by the deterministic evidence and semantic gates. See [`docs/ROUND2_REPORT.md`](docs/ROUND2_REPORT.md) for the full disclosure.
-
-
-## Public links
-
-- Live application: https://briefready-workspace.vercel.app/ (Vercel frontend + Railway backend)
-- Source repository: https://github.com/karthik-kavuri/BriefReady
-
-## Final independent audit
-
-The latest code audit and its limits are in [Final audit](docs/FINAL_AUDIT.md). Submission materials are in [Submission pack](docs/SUBMISSION.md).
-
-## Round 2 verification summary
-
-The workspace uses a light Bento Intelligence design, a searchable command palette, resizable evidence panels, source highlighting, a Tiptap document editor, downloadable PDF brief export, and animated budget comparisons. Deferred scope proposals stay actionable. Request replacement preserves historical evidence and client answers. Optimizer recommendations apply through a single revision-checked backend operation.
-
-Current results and limits are recorded in [Evaluation](docs/EVALUATION.md), the [agentic engine verification](docs/AGENTIC_ENGINE.md) and the [Round 2 report](docs/ROUND2_REPORT.md). The backend test suite passes **237 tests** alongside **1,000/1,000** randomized Knapsack comparisons, plus clean `next lint`, `tsc --noEmit`, and `next build` checks.
-
-The final local audit used http://localhost:3001 with an isolated SQLite database and backend port 8001. The normal startup commands above use ports 3000 and 8000.
-
-The second frontend pass adds Motion page and accordion transitions, a shared navigation indicator, Recharts clarification and feature-cost charts, requirement and question status filters, contextual tooltips and expandable saved versions. Charts and the rich-text editor load on demand to keep the first request screen responsive.
+**Team Nexus · Kavuri Karthik · Solo participant · TryHackingMe Hackathon by We Code Coders.** The intake document identifies IIITDM Kancheepuram and labels the affiliation unverified. Karthik supplied product direction and requirements; Antigravity, Codex, and ChatGPT assisted development and documentation. [Attribution](docs/ATTRIBUTION.md) · [Historical Round 2 report](docs/ROUND2_REPORT.md)

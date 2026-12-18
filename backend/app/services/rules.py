@@ -6,6 +6,8 @@ specific sample project: nothing here knows about "BriefReady" test cases.
 """
 from __future__ import annotations
 
+from app.services import currency
+
 import re
 from dataclasses import dataclass, field as dc_field
 
@@ -126,12 +128,13 @@ MISSING_LIBRARY: dict[str, tuple[str, int, str]] = {
 
 BUDGET_RE = re.compile(
     r"(?:budget|cost|price|spend|pay|quote|fee)[^.\n]{0,40}?"
-    r"(?:(?:inr|rs\.?|₹|usd|\$|eur|€)\s*)?"
-    r"(\d[\d,]*(?:\.\d{1,2})?)\s*(k|thousand|lakh|lac|crore|million)?",
+    rf"(?:{currency.MARKER}\s*)?"
+    r"(\d[\d,]*(?:\.\d{1,4})?)\s*(k|thousand|lakh|lac|crore|million)?"
+    rf"(?:\s*{currency.MARKER}(?!\w))?",
     re.I,
 )
-BUDGET_CURRENCY_RE = re.compile(r"(?:inr|rs\.?|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(k|lakh|lac|crore)?", re.I)
-BUDGET_MAX_RE = re.compile(r"(?:maximum|max|up to|only)\s*(?:budget\s*)?(?:inr|rs\.?|₹)?\s*(\d[\d,]*(?:\.\d{1,2})?)", re.I)
+BUDGET_CURRENCY_RE = re.compile(rf"(?<!\w){currency.MARKER}\s*(\d[\d,]*(?:\.\d{{1,4}})?)\s*(k|lakh|lac|crore)?", re.I)
+BUDGET_MAX_RE = re.compile(r"(?:maximum|max|up to|only)\s*(?:budget\s*)?(?:inr|rs\.?|₹)?\s*(\d[\d,]*(?:\.\d{1,4})?)", re.I)
 
 MONTH_RE = (
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
