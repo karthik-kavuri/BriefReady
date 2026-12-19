@@ -1,0 +1,22 @@
+{ streams: 2, reads: 3, before: 1, batches: [ 1, 3 ], submitted: 0 }
+PASS: controlled interruption and progressive batches
+Retry and delayed response passed 9
+draft loading visible
+reviewed choices 2 12.077
+draft Partial word matching: typing 'har' should find 'Harvest'. This is more forgiving for visitors who only remember part of a title.
+[ 390, 390, [] ]
+PASS: editable draft, zero submissions, mobile fit.
+401 http://127.0.0.1:3296/api/projects
+200 http://127.0.0.1:3296/api/account/freelancer/demo
+401 http://127.0.0.1:3296/api/projects/id
+401 http://127.0.0.1:3296/api/collaboration/owner/id/group
+401 http://127.0.0.1:3296/api/collaboration/owner/id/notifications
+401 http://127.0.0.1:3296/api/collaboration/owner/id/unread
+401 http://127.0.0.1:3296/api/projects
+200 http://127.0.0.1:3296/api/account/client/demo
+403 http://127.0.0.1:3296/api/projects
+401 http://127.0.0.1:3296/api/collaboration/client/id/project
+401 http://127.0.0.1:3296/api/collaboration/client/id/unread
+401 http://127.0.0.1:3296/api/collaboration/client/id/notifications
+200 http://127.0.0.1:3296/api/account/freelancer/demo
+PASS: demo entry for both roles, signed-out 401, client-to-owner list 403, same-browser project continuity after refresh and re-login, visible owner cap and estimate, visible client cap and hosting.

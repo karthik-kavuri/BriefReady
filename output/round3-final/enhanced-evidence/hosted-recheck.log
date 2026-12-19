@@ -1,0 +1,21 @@
+401 https://briefready-workspace.vercel.app/api/projects
+200 https://briefready-workspace.vercel.app/api/account/freelancer/demo
+401 https://briefready-workspace.vercel.app/api/collaboration/owner/id/unread
+401 https://briefready-workspace.vercel.app/api/collaboration/owner/id/notifications
+401 https://briefready-workspace.vercel.app/api/projects/id
+401 https://briefready-workspace.vercel.app/api/collaboration/owner/id/group
+401 https://briefready-workspace.vercel.app/api/projects
+200 https://briefready-workspace.vercel.app/api/account/client/demo
+403 https://briefready-workspace.vercel.app/api/projects
+200 https://briefready-workspace.vercel.app/api/account/freelancer/demo
+PASS: demo entry for both roles, signed-out 401, client-to-owner list 403, same-browser project continuity after refresh and re-login, visible owner cap and estimate, visible client cap and hosting.
+draft loading visible
+reviewed choices 2 7.645
+draft Partial matching: typing part of a title (e.g. 'har') should find 'Harvest'.
+[ 390, 390, [] ]
+PASS: editable draft, zero submissions, mobile fit.
+PASS: planner progress 15%
+PASS: downloaded PDF
+PASS: demo entry for both roles, signed-out 401, client-to-owner list 403, same-browser project continuity after refresh and re-login, visible owner cap and estimate, visible client cap and hosting.
+Extracted text from 2-page client PDF contained Northstar, 10,000 and Vercel. The private 22,000 estimate was absent.
+The first additional export run timed out navigating to client login after the planner check. A fresh run waiting for DOM content and visible controls completed.

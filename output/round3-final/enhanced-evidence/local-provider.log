@@ -1,0 +1,16 @@
+run: analyze_request completed model calls: 2 stage fallbacks: 0
+stage: RequirementExtractionAgent completed glm-5.3-flash fallback: False
+stage: EvidenceVerificationAgent completed deterministic-validator fallback: False
+stage: QualityReviewAgent completed deterministic-guard fallback: False
+stage: ClarificationAgent completed glm-5.3-flash fallback: False
+stage: BudgetIntelligenceAgent completed deterministic-pricing fallback: False
+stage: DeliverablesChecklistAgent completed deterministic-checklist fallback: False
+stage: BriefGenerationAgent completed deterministic-brief-composer fallback: False
+run: refresh_brief completed model calls: 2 stage fallbacks: 0
+stage: BriefGenerationAgent completed glm-5.3-flash fallback: False
+stage: QualityReviewAgent completed deterministic-guard fallback: False
+run: plan_project completed model calls: 2 stage fallbacks: 0
+stage: ProjectPlannerAgent completed glm-5.3-flash fallback: False
+jobs: {'generate_plan': 'done'} payments excluded: True payment line present: False elapsed seconds: 65.67
+glm-5.3-flash 200 13.71 [('completed', 1, 0), ('completed', 1, 0)]
+["I want partial word matching, so typing part of a title (for example 'har') finds 'Harvest'.", 'I want exact title matching only, so a search returns a book only when it matches the full title.']
