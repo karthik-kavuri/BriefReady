@@ -2,19 +2,32 @@
 
 **19 December 2026 · Team Nexus · Round 3 release**
 
-## Release evidence
+## Release f3b6fee and hosted recheck
 
-| Test surface | Result | Scope |
+| Test surface | Result | Evidence |
 | --- | --- | --- |
-| Backend regression suite | **377 passed** in 74.79 seconds | Automated pytest checks on the final local application. Two dependency deprecation warnings. |
-| Frontend production build | **Passed** | Next.js 15.5.29, all 16 static pages generated, dynamic project and client routes built. |
-| Standalone TypeScript and ESLint | **Passed** | `tsc --noEmit` and `next lint`. Next.js reports a lint CLI deprecation. |
-| Configured AI | **Adaption / GLM-5.3 Flash** | Required-provider local replay, using synthetic content. The fresh Northstar intake, exhibit brief and automatic planner settled in approximately 43 seconds together. |
-| Fresh setup | **Passed** | Clean frontend `npm ci` installed 510 packages; a fresh, isolated SQLite file migrated to `0021_project_section_read_state` using the README command. |
-| Account and project seed | **Passed** | Both documented logins, project dashboard access and project credential verification on an isolated database using normal authentication APIs. |
-| Hosted reachability | **Passed** | Vercel serves the frontend with revision metadata `617228f`. Both API health routes report `7497ea8`. GitHub contains both deployed revisions. |
+| Backend regressions | **385 passed** in 59.02 seconds, two dependency deprecation warnings | [Current-checkout pytest log](output/round3-final/enhanced-evidence/backend.log). Fresh isolated SQLite. Includes mocked model outputs and AI-disabled cases. |
+| Frontend checks | **Build, TypeScript and lint passed** | [Current-checkout frontend log](output/round3-final/enhanced-evidence/frontend.log). All 16 static pages generated. Next.js warns about its deprecated lint command. ESLint reported zero warnings and errors. |
+| Fresh database | **Migrated to `0022_brief_revision_controls`** | [Migration log](output/round3-final/enhanced-evidence/migration.log), using the README command on an empty SQLite file. Earlier fresh setup also verified frontend `npm ci`. |
+| Hosted deployment | **Both platforms report `f3b6fee`** | Direct and proxied API health reported production OK. Vercel metadata reported the same revision. |
+| Hosted demo | **Both roles passed** | [Fresh Chrome replay](output/round3-final/enhanced-evidence/hosted-recheck.log). Demo entry, signed-out 401, client-to-owner route 403, refresh and re-login continuity, owner cap and estimate, and client cap and Vercel hosting. The prepared demo snapshot required no AI generation. |
+| Fresh local real AI | **Northstar settled in 65.67 seconds** | `AI_REQUIRED=true`, isolated SQLite, configured Adaption GLM-5.3 Flash, zero recorded stage fallbacks. A separate read of the saved estimates verified that payments and checkout were unpriced. [Stage receipts](output/round3-final/enhanced-evidence/local-provider.log) |
+| Hosted persistence | **Re-login verified; earlier redeploy retained a fixture** | [Deployment record](docs/DEPLOYMENT.md) documents a pre-deploy fixture visible afterwards to its owner and denied to another session. Railway mounts `/data/briefready.db`. The latest rollout restarted the service. Restoring a backup has not been tested. |
 
-Local logs are in [output/round3-final/qa](output/round3-final/qa). The [live verification report](output/round3-final/live-verification/REPORT.md) records the production workflow. The synthetic credentials in README are for the isolated local fixture.
+The earlier release walkthrough ran against Vercel `617228f` and Railway `7497ea8`. It exercised fresh standard accounts and separately issued project memberships in three independent sessions. It recorded 49 seconds for a single real hosted intake through the first brief, estimate and AI planner, and it verified a downloaded two-page PDF. It observed one brief refresh failure that recovered on retry of the saved job and one long-lived event stream that reached Vercel's timeout. The short chat update passed. Long-session reconnect remains unverified. [Hosted workflow and recovery record](output/round3-final/live-verification/REPORT.md)
+
+The older release automation recorded 377 backend passes before demo changes and 379 after demo coverage. Those are historical snapshots. The release check used the production app at `f3b6fee`. The first clean frontend build exposed two untracked loading components. Both were added before rebuilding from a Git archive. The prior Railway restart still reported the earlier source. After applying the pinned startup configuration and updating the public Vercel alias, the landing page metadata, proxied API and direct Railway health endpoint all reported `f3b6fee`.
+
+### Live planner and export check
+
+Chrome displayed 15% planner progress. An additional export run reached the 30-second navigation timeout before client login. A repeat waiting for DOM content and visible controls completed the role switch and download. Both pages of the downloaded PDF were parsed. Northstar, the INR 10,000 cap and Vercel were present. The private INR 22,000 estimate was absent. The cause of the first timeout was not isolated.
+
+### Reliability changes in this release
+
+- Four simultaneous local Chrome sessions had exposed connection diagnostics iterating over a changing dictionary. The debug tracker now reads a locked snapshot. A ten-thread test verifies 20 queries and zero outstanding connections. The four browser scenarios passed together with no server errors, with the last repeat login spaced to respect the rate limit.
+- A controlled disconnect triggered another stream and fresh reads. A draft survived, and suggestion requests prioritized one question before the next three. A simulated failed project load and delayed older response left the current cap intact. [Local browser checks](output/round3-final/enhanced-evidence/recovery.log)
+- A draft implied affordability without evidence. A focused prompt and review change kept the comparison to exact and partial matching. In one trial per model, GLM-5.3 Flash took 15.82 seconds before tuning, DeepSeek V4.1 Flash took 25.50 seconds and GLM-5.2 returned HTTP 503 at 88.39 seconds. After tuning, one local GLM-5.3 Flash generation and review took 13.71 seconds with no recorded fallback. These samples cannot rank general model quality.
+- On the public client demo, two choices appeared in 7.645 seconds from navigation. Editing one sent no submission and a 390-pixel viewport showed no horizontal overflow. This measures the visible interaction. Model attribution comes from the separate local provider receipts. [Mobile browser capture](output/round3-final/enhanced-evidence/screens/mobile.png)
 
 ## What was exercised
 
@@ -32,7 +45,7 @@ Local logs are in [output/round3-final/qa](output/round3-final/qa). The [live ve
 
 Several rapid logins during capture hit the authentication rate limit. Later captures used sequential logins with the same isolated accounts. A local Chrome startup/navigation error and initial harness mismatches were retried before capture.
 
-The regression suite includes mocked model contracts and AI-disabled cases. None of those results are counted as real AI. The real Northstar case was verified locally using configured inference and a persisted plan marked as AI-generated. [Stage metadata](output/round3-final/qa/provider-stages.tsv) lists completed model calls and deterministic steps separately, without client text or credentials. [Browser captures](output/round3-final/screenshots) and [earlier verified Northstar budget, brief and reversal evidence](output/two-account-audit) show the same synthetic scenario on local builds.
+The regression suite includes mocked model contracts and AI-disabled cases. None of those results are counted as real AI. The real Northstar case was verified locally using configured inference and a persisted plan marked as AI-generated. [Stage metadata](output/round3-final/qa/provider-stages.tsv) lists completed model calls and deterministic steps separately, without client text or credentials. [Browser captures](output/round3-final/screenshots) and [Northstar workflow evidence](output/round3-final/feature-guide) show the same synthetic scenario on local builds.
 
 ## Historical real-provider evidence
 
@@ -62,4 +75,4 @@ Example clarification: “I can approve up to INR 10,000. Please check with me b
 
 ## Remaining release checks
 
-The public Round 3 application is available with normal signup. The documented judge credentials are for the local fixture. Confirm affiliation before submission, as the source document labels it unverified. Physical device, accessibility, broad semantic accuracy and production operational validation remain open.
+Both production login pages offer **Use demo account** and accept the public synthetic credentials documented in the README. Each browser gets its own short-lived copy. Normal signup remains available for a clean independent project. Physical-device testing, formal accessibility testing, broader semantic accuracy, sustained production load and disaster recovery remain open. See the [final submission](output/round3-final/BriefReady_Round3_Final_Submission.pdf) for the judge-facing test matrices.

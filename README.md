@@ -6,9 +6,13 @@
 
 BriefReady gives freelancers and small teams one place to clarify requirements, estimate work, manage scope, publish a brief, and track delivery with clients. Each accepted decision can update the estimate, working brief, and implementation plan, with a source trail for later review.
 
-[Hosted application](https://briefready-workspace.vercel.app/) · [Source repository](https://github.com/karthik-kavuri/BriefReady) · [Round 3 product PDF](output/round3-final/BriefReady_Round3_Final_Product.pdf) · [Submission bundle](output/round3-final/BriefReady_Round3_Submission_Pack.zip) · [Testing report](TESTING_REPORT.md) · [Submission answers](SUBMISSION_ANSWERS.md)
+[Hosted application](https://briefready-workspace.vercel.app/) · [Source repository](https://github.com/karthik-kavuri/BriefReady) · [Final Round 3 submission](output/round3-final/BriefReady_Round3_Final_Submission.pdf) · [Original product walkthrough](output/round3-final/BriefReady_Round3_Final_Product.pdf) · [Testing report](TESTING_REPORT.md) · [Submission answers](SUBMISSION_ANSWERS.md)
 
-Round 3 is live on Vercel and Railway. The release run on 19 December 2026 used frontend revision `617228f` and backend revision `7497ea8`. See the [live verification record](output/round3-final/live-verification/REPORT.md) for the production walkthrough and retry evidence.
+Round 3 runs on Vercel and Railway. The public release check observed `f3b6fee` on both platforms and exercised demo login, project isolation, refresh and re-login. The [earlier live verification](output/round3-final/live-verification/REPORT.md) covers the independently hosted three-session walkthrough, including the saved-job retry. The application source is pinned to [f3b6fee](https://github.com/karthik-kavuri/BriefReady/tree/f3b6feee2c45cc6dfa5cae92eb7b00d67d302069). Later documentation changes do not alter the app.
+
+## Start here for Round 3
+
+Choose **Use demo account** on Freelancer Login. In Northstar Bookshop, compare the INR 10,000 cap with the INR 22,000 estimate. Sign out, choose the client demo in the same browser and edit a suggested answer. Selecting it does not submit it. The [submission report](output/round3-final/BriefReady_Round3_Final_Submission.pdf) includes a summary on page 2, a linked evidence map on page 3 and participant details on page 42.
 
 ## Workspaces
 
@@ -70,7 +74,7 @@ python -c 'from app.db import run_migrations; run_migrations()'
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Startup also runs Alembic migrations. The default local database is `backend/briefready.db`. Keep a backup before applying migrations to an existing database. Leave `COOKIE_SECURE=false` for local HTTP and use secure cookies over HTTPS in deployment.
+Startup also runs Alembic migrations. The default local database is `backend/briefready.db`. The documented migration command was verified against a fresh SQLite file through `0022_brief_revision_controls`. Back up the database before applying migrations to an existing file. For local HTTP keep `COOKIE_SECURE=false`. Use secure cookies over HTTPS in deployment.
 
 From the checkout root in terminal two:
 
@@ -84,9 +88,13 @@ Open [http://localhost:3000](http://localhost:3000). The same-origin health URL 
 
 ### AI configuration
 
-Set the desired credential in the server-side `backend/.env`; use placeholder text only in documentation.
+Set the provider credential in the server-side `backend/.env`. Example placeholders for local setup follow.
 
 ```dotenv
+DATABASE_URL=sqlite:///./briefready.db
+COOKIE_SECURE=false
+ALLOWED_ORIGINS=http://localhost:3000
+COLLABORATION_KEY=<your-generated-fernet-key>
 AI_ENABLED=true
 AI_REQUIRED=false
 AI_PROVIDER=adaption
@@ -107,7 +115,7 @@ On the [Freelancer Login](https://briefready-workspace.vercel.app/freelancer/log
 
 These credentials open a private, editable Northstar Bookshop copy in your browser for two hours. Sign out before choosing the other role **in the same browser** to revisit the same copy. A different browser profile starts a fresh copy. The client is already connected with project-lead permissions. The freelancer’s member list also shows the limited Catalogue Reviewer membership. Local demo access uses the same flow and requires the configured `COLLABORATION_KEY`.
 
-To follow the [PDF walkthrough](output/round3-final/BriefReady_Round3_Final_Product.pdf):
+To follow the [final submission walkthrough](output/round3-final/BriefReady_Round3_Final_Submission.pdf), open the Northstar demo and follow these steps.
 
 1. In the freelancer workspace, open **Northstar Bookshop**. Review the original catalogue request and excluded online payments under **Client Request**.
 2. In **Budget & Costs**, confirm the INR 10,000 client cap, INR 22,000 estimate and INR 12,000 gap. Open **Project Planner** for the recorded 15% progress and plan history.
@@ -129,7 +137,7 @@ npm run lint
 npm run start
 ```
 
-The production build, standalone types, and lint passed. The backend run with the demo had **379 passing tests**. See [the testing report](TESTING_REPORT.md) for real-provider, browser, and hosted evidence.
+The current checkout passed **385 backend tests** in 59.02 seconds against isolated SQLite, with two dependency deprecation warnings. The production build, standalone TypeScript check and lint passed. ESLint reported no warnings or errors. The Next.js lint command is deprecated. The [testing report](TESTING_REPORT.md) separates these checks from historical real-provider and hosted workflow evidence.
 
 - **401 or no workspaces**. Sign in again through the correct role and hostname. A password change revokes other sessions.
 - **403 or missing client features**. Verify the account’s role, the project membership, and the required section permissions.
@@ -139,6 +147,6 @@ The production build, standalone types, and lint passed. The backend run with th
 
 ## Limits and next steps
 
-External provider availability and ambiguous input affect AI performance. Suggestions can be withheld or retried. Estimates are editable planning figures. Account recovery and email verification, distributed processing and load testing, disaster recovery drills, and formal accessibility or usability studies remain future work. The roadmap starts with retry guidance and recovery, then adds dependency visualization, acceptance-test traceability, and saved budget scenarios.
+External provider availability and ambiguous input affect AI performance. Suggestions can be withheld or retried. Estimates are editable planning figures. Long-lived live-stream reconnect, account recovery, email verification, distributed processing, production load, disaster recovery and formal accessibility or usability studies remain future work. The roadmap starts with retry guidance and recovery, then adds dependency visualization, acceptance-test traceability, and saved budget scenarios.
 
-**Team Nexus · Kavuri Karthik · Solo participant · TryHackingMe Hackathon by We Code Coders.** The intake document identifies IIITDM Kancheepuram and labels the affiliation unverified. Karthik supplied product direction and requirements; Antigravity, Codex, and ChatGPT assisted development and documentation. [Attribution](docs/ATTRIBUTION.md) · [Historical Round 2 report](docs/ROUND2_REPORT.md)
+**Team Nexus · Kavuri Karthik · Solo participant · TryHackingMe Hackathon by We Code Coders.** **IIITDM Kancheepuram.** Karthik supplied product direction and requirements; Antigravity, Codex, and ChatGPT assisted development and documentation. [Attribution](docs/ATTRIBUTION.md) · [Historical Round 2 report](docs/ROUND2_REPORT.md)

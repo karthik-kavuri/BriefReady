@@ -22,6 +22,8 @@ const factLabels: Record<string, string> = {
 
 const unique = (items: string[]) => [...new Set(items.map((item) => item.trim()).filter(Boolean))];
 const known = (value?: string) => Boolean(value?.trim() && value.trim().toLowerCase() !== unknown.toLowerCase());
+const withReason = (label: string, explanation: string) =>
+  explanation?.trim() ? `${label} — ${explanation.trim()}` : label;
 
 export function briefText(sections: BriefSections, projectName: string, project?: Project): string {
   const title = sections.title || projectName;
@@ -79,10 +81,10 @@ export function briefText(sections: BriefSections, projectName: string, project?
   list("Confirmed requirements", confirmed);
   list("Unclear requirements", unique((open ?? [])
     .filter((item) => item.category === "unclear" && item.origin === "ai_reviewed")
-    .map((item) => item.explanation)));
+    .map((item) => withReason(item.title, item.explanation))));
   list("Scope to review", unique((open ?? [])
     .filter((item) => item.category === "unclear" && item.origin === "scope_review")
-    .map((item) => item.quote ? `${item.title} — “${item.quote}”` : item.title)));
+    .map((item) => withReason(item.title, item.explanation || (item.quote ? `“${item.quote}”` : "")))));
 
   if (budgetConflict) {
     const pending = "new_value" in budgetConflict ? budgetConflict.new_value : budgetConflict.proposed;

@@ -568,6 +568,7 @@ function RequirementCard({
   const [value, setValue] = React.useState(req.value);
   const [title, setTitle] = React.useState(req.title);
   const [saving, setSaving] = React.useState(false);
+  const unclearReason = req.category === "unclear" ? req.explanation.trim() : "";
 
   const save = async () => {
     setSaving(true);
@@ -615,6 +616,12 @@ function RequirementCard({
           <span className="mono ml-auto hidden text-[12px] uppercase tracking-wider text-faint sm:inline">
             {req.field.replace(/_/g, " ")}
           </span>
+          {unclearReason && (
+            <span className="w-full text-[13px] leading-relaxed text-muted">
+              <span className="font-medium text-ink">Why it’s unclear</span>
+              {" — "}{unclearReason}
+            </span>
+          )}
           {!open && req.quote ? (
             <span className="w-full truncate text-[12px] italic text-faint sm:hidden">
               &ldquo;{req.quote}&rdquo;
@@ -633,7 +640,7 @@ function RequirementCard({
           </p>
         )}
 
-        {req.explanation ? (
+        {req.explanation && !unclearReason ? (
           <p className="text-[13px] leading-relaxed text-muted">
             {req.explanation}
           </p>

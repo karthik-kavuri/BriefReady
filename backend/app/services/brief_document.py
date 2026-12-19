@@ -45,8 +45,9 @@ as estimates, never client-approved prices. Keep manual prices and approved snap
 Use context-appropriate sections for objectives, audience, scope, functional and non-functional
 requirements, deliverables, constraints, responsibilities, pricing, timeline, acceptance,
 future work, pending decisions and client questions. Omit empty sections.
-The backend renders validated exclusions separately. Read facts.out_of_scope to avoid including
-excluded features elsewhere. Do not write an exclusions section. Use stable section keys.
+The backend renders validated exclusions and reviewed ambiguities separately. Read facts.out_of_scope
+to avoid including excluded features elsewhere. Do not write an exclusions or unclear requirements
+section. Use stable section keys.
 Every section must have evidence_refs copied exactly from allowed_evidence_refs, which lists
 the top-level keys in facts. Do not cite requirement IDs, nested paths, or quotation text in
 evidence_refs. Only IDs listed in requirements can
@@ -103,9 +104,10 @@ def _generate_once(payload: dict) -> dict:
     facts = payload['facts']
     requirements = {row['id']: row for row in payload['requirements']}
     existing = payload.get('existing_document') or {}
+    reserved_sections = {"verified_exclusions", "reviewed_ambiguities"}
     old = {**existing, "sections": [
         section for section in existing.get("sections", [])
-        if section["status"] != "excluded"
+        if section["status"] != "excluded" and section["key"] not in reserved_sections
     ]}
     aliases = {key: f"REQ-{i:02}" for i, key in enumerate(requirements, 1)}
     originals = {alias: key for key, alias in aliases.items()}
@@ -131,7 +133,7 @@ def _generate_once(payload: dict) -> dict:
     changed = set(payload['changed_fact_keys'])
     seen = set()
     for section in document.sections:
-        if section.key in seen or section.key == "verified_exclusions":
+        if section.key in seen or section.key in reserved_sections:
             raise ValueError('Duplicate or reserved document section key')
         seen.add(section.key)
         if not any(text.strip() for text in section.paragraphs + section.bullets):
@@ -159,6 +161,19 @@ def _generate_once(payload: dict) -> dict:
             else:
                 preserved.append(section)
         merged['sections'] = preserved + list(replacements.values())
+    ambiguities = [
+        f"{row['title']} — {row['explanation'].strip()}"
+        for row in facts.get("open_requirements", [])
+        if row.get("category") == "unclear"
+        and row.get("origin") in {"ai_reviewed", "scope_review"}
+        and row.get("explanation", "").strip()
+    ]
+    if ambiguities:
+        merged["sections"].append({
+            "key": "reviewed_ambiguities", "heading": "Unclear requirements", "paragraphs": [],
+            "bullets": list(dict.fromkeys(ambiguities)), "requirement_ids": [],
+            "evidence_refs": ["open_requirements"], "status": "pending",
+        })
     exclusions = [row for row in requirements.values() if row["category"] == "excluded"]
     if exclusions:
         merged["sections"].append({

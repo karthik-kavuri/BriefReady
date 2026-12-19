@@ -27,6 +27,29 @@ def test_validated_document_renders_into_existing_editor_format(monkeypatch):
     assert 'Build the website.' in text and 'r1' not in text
 
 
+def test_brief_explains_reviewed_ambiguity_until_it_is_resolved(monkeypatch):
+    monkeypatch.setattr(ai, '_call_provider', lambda *args, **kwargs: document())
+    monkeypatch.setattr(ai, 'review_for_sharing', lambda *args: {'approved': True})
+    inputs = payload()
+    reason = 'The client asked for a modern design without specifying a visual style or references.'
+    inputs['facts']['open_requirements'] = [
+        {'title': 'Visual style', 'category': 'unclear', 'origin': 'ai_reviewed', 'explanation': reason},
+        {'title': 'Unreviewed finding', 'category': 'unclear', 'origin': 'llm', 'explanation': 'Unverified.'},
+    ]
+
+    generated = brief_document.generate(inputs)
+    _, text = brief_document.render(generated)
+    assert f'- Visual style — {reason}' in text
+    assert 'Unreviewed finding' not in text
+
+    inputs['existing_document'] = generated
+    inputs['facts']['open_requirements'] = []
+    inputs['changed_fact_keys'] = ['open_requirements']
+    _, updated_text = brief_document.render(brief_document.generate(inputs))
+    assert 'Unclear requirements' not in updated_text
+    assert 'Build the website.' in updated_text
+
+
 def test_excluded_evidence_cannot_support_confirmed_scope(monkeypatch):
     monkeypatch.setattr(ai, '_call_provider', lambda *args, **kwargs: document())
     inputs = payload()
