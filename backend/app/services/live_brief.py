@@ -21,6 +21,8 @@ def draft_row(db: Session, project: Project) -> BriefVersion | None:
 def latest_shared(db: Session, project_id: str) -> SharedBrief | None:
     return db.scalar(select(SharedBrief).where(
         SharedBrief.project_id == project_id,
+        SharedBrief.shared.is_(True),
+        SharedBrief.deleted_at.is_(None),
     ).order_by(SharedBrief.number.desc(), SharedBrief.created_at.desc(), SharedBrief.id.desc()).limit(1))
 
 
@@ -93,13 +95,14 @@ def sync_shared_revision(db: Session, project: Project, draft: BriefVersion | No
         return latest
     revision = current_revision(db, project, draft)
     existing = db.scalar(select(SharedBrief).where(
-        SharedBrief.project_id == project.id, SharedBrief.revision == revision))
+        SharedBrief.project_id == project.id, SharedBrief.revision == revision,
+        SharedBrief.deleted_at.is_(None)))
     if existing:
         return existing
     number = (db.scalar(select(func.max(SharedBrief.number)).where(
         SharedBrief.project_id == project.id)) or 0) + 1
     row = SharedBrief(
-        project_id=project.id, number=number, revision=revision,
+        project_id=project.id, number=number, revision=revision, shared=True,
         content=text, document=document, approvers=approver_ids(db, project.id),
     )
     db.add(row)
@@ -198,12 +201,13 @@ def collaboration_timestamp(value) -> str:
 
 def shared_view(db: Session, project: Project, shared: SharedBrief, actor,
                 revision: str | None = None) -> dict:
-    current = revision if revision is not None else current_revision(db, project)
+    latest = latest_shared(db, project.id)
+    current = latest is not None and shared.id == latest.id
     payload = {
         "id": shared.id, "revision": shared.revision, "body": shared.content,
         "document": shared.document, "number": shared.number,
-        "current": shared.revision == current,
-        "unpublished_changes": shared.revision != current,
+        "current": current,
+        "unpublished_changes": not current,
         "published_at": collaboration_timestamp(shared.created_at),
     }
     payload.update(approval_overview(db, project, shared, actor))
@@ -220,7 +224,7 @@ def history_item(db: Session, project: Project, shared: SharedBrief, current: st
     return {
         "id": shared.id, "number": shared.number, "revision": shared.revision,
         "body": shared.content, "created_at": collaboration_timestamp(shared.created_at),
-        "document": shared.document,
+        "document": shared.document, "shared": bool(shared.shared),
         # Required approvers are evaluated from current active permissions so a
         # member who joins later, or loses approval access, is reflected in the
         # live approval state. Individual approval records stay immutable.
@@ -232,10 +236,21 @@ def history_item(db: Session, project: Project, shared: SharedBrief, current: st
 
 
 def ensure_current(db: Session, project: Project, actor=None) -> SharedBrief | None:
-    """Lazily persist a missed authoritative update while sharing is enabled."""
+    """Lazily persist a missed authoritative update while sharing is enabled.
+
+    Revisions the owner explicitly unshared or deleted are never resurrected by
+    a client read. A saved document matching any existing revision (shared,
+    private or deleted) is left for the owner to choose how to publish.
+    """
     if not getattr(project, "brief_shared", False):
         return None
     before = latest_shared(db, project.id)
+    draft = draft_row(db, project)
+    if draft is not None:
+        text, document = saved_document(project, draft)
+        rows = db.scalars(select(SharedBrief).where(SharedBrief.project_id == project.id)).all()
+        if any(row.content == text and row.document == document for row in rows):
+            return before
     # Lazy reconciliation is a system/owner action even when a client read
     # triggered it; the client must never be recorded as publishing the brief.
     row = sync_shared_revision(db, project)

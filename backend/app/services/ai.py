@@ -76,7 +76,7 @@ _telemetry_ctx: ContextVar[dict | None] = ContextVar("ai_telemetry_ctx", default
 @contextmanager
 def track_ai_telemetry():
     """Collect per-stage model usage and fallback events for the current run."""
-    state = {"stage_models": {}, "fallback_events": []}
+    state = {"stage_models": {}, "fallback_events": [], "provider_calls": 0}
     token = _telemetry_ctx.set(state)
     try:
         yield state
@@ -173,6 +173,9 @@ def _call_provider(system_prompt: str, user_prompt: str, schema_name: str, schem
 @timed_provider
 def _call_provider_once(system_prompt: str, user_prompt: str, schema_name: str, schema: dict,
                         max_tokens: int | None = None, *, model: str) -> dict:
+    telemetry = _telemetry_ctx.get()
+    if telemetry is not None:
+        telemetry["provider_calls"] += 1
     if settings.ai_provider == "adaption":
         payload = {
             "model": model,

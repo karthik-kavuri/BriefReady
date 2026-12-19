@@ -231,6 +231,38 @@ def test_new_revision_resets_approvals_and_older_records_stay_in_history(client,
     assert third["approvals"] == [] and third["fully_approved"] is False
 
 
+def test_accepting_rebuilt_brief_keeps_previous_revision_in_history(client, monkeypatch):
+    pid = setup_shared(client, monkeypatch, "Accepted rebuild", "Previous saved brief.")
+    owner = f"/api/collaboration/owner/{pid}"
+    before = client.get(owner + "/brief/history").json()["items"]
+    assert len(before) == 1
+    old_revision = before[0]
+    assert old_revision["document"] == doc("Previous saved brief.")
+
+    with SessionLocal() as db:
+        draft = workspace.working_brief(db, db.get(Project, pid))
+        sections = draft.sections
+        sections["suggested_document"] = {
+            **sections,
+            "rich_document": doc("Accepted rebuilt brief."),
+            "rich_document_text": "Accepted rebuilt brief.",
+        }
+        draft.content = json.dumps(sections, ensure_ascii=False)
+        db.commit()
+
+    accepted = client.post(f"/api/projects/{pid}/brief/suggestion/accept")
+    assert accepted.status_code == 200, accepted.text
+    history = client.get(owner + "/brief/history").json()
+    assert history["total"] == 2
+    assert [row["number"] for row in history["items"]] == [2, 1]
+    current, previous = history["items"]
+    assert current["current"] is True
+    assert current["document"] == doc("Accepted rebuilt brief.")
+    assert previous["id"] == old_revision["id"]
+    assert previous["current"] is False
+    assert previous["document"] == doc("Previous saved brief.")
+
+
 def test_disabling_sharing_revokes_client_access_and_permission_changes_apply(client, monkeypatch):
     pid = setup_shared(client, monkeypatch, "Sharing revoke", "Private draft.")
     owner = f"/api/collaboration/owner/{pid}"
@@ -374,3 +406,73 @@ def test_legacy_publish_endpoint_fences_revision_and_uses_dynamic_approvers(clie
     assert browser.get(api + "/project").json()["shared_brief"]["fully_approved"] is True
     # A client cannot call the owner publication endpoint.
     assert browser.post(owner + "/brief/publish", json={"revision": revision}).status_code in {401, 403}
+
+
+def test_owner_chooses_shared_revisions_and_deletes_history(client, monkeypatch):
+    pid = setup_shared(client, monkeypatch, "Revision controls", "First scope.")
+    owner = f"/api/collaboration/owner/{pid}"
+    alex = add_member(client, pid, "Alex", ["brief", "approve", "request_revision"])
+    browser = TestClient(app)
+    api = f"/api/collaboration/client/{connect(browser, alex)}"
+    save_doc(client, pid, "Second scope.", owner_revision(client, pid))
+    save_doc(client, pid, "Third scope.", owner_revision(client, pid))
+    history = client.get(owner + "/brief/history").json()["items"]
+    assert [row["number"] for row in history] == [3, 2, 1]
+    rev1, rev2, rev3 = (next(row for row in history if row["number"] == number) for number in (1, 2, 3))
+    assert all(row["shared"] is True for row in history) and history[0]["current"] is True
+
+    # Clients always see the latest revision the owner has chosen to share.
+    assert browser.get(api + "/project").json()["shared_brief"]["number"] == 3
+    assert client.patch(f"{owner}/brief/history/{rev3['id']}", json={"shared": False}).status_code == 200
+    client_view = browser.get(api + "/project").json()
+    assert client_view["shared_brief"]["id"] == rev2["id"]
+    assert client_view["shared_brief"]["number"] == 2 and client_view["shared_brief"]["current"] is True
+    assert [row["number"] for row in browser.get(api + "/brief/history").json()["items"]] == [2, 1]
+    owner_history = client.get(owner + "/brief/history").json()["items"]
+    hidden = next(row for row in owner_history if row["id"] == rev3["id"])
+    assert hidden["shared"] is False and hidden["current"] is False
+    assert next(row for row in owner_history if row["id"] == rev2["id"])["current"] is True
+    # Approvals are accepted only for a currently shared revision.
+    approval = browser.post(api + "/reviews", json={
+        "kind": "approval", "body": "Approved second scope.", "entity_id": rev2["id"],
+        "revision": rev2["revision"]})
+    assert approval.status_code == 201, approval.text
+    assert browser.post(api + "/reviews", json={
+        "kind": "approval", "body": "Cannot approve hidden.", "entity_id": rev3["id"],
+        "revision": rev3["revision"]}).status_code == 409
+
+    # The owner can re-share a revision, unshare it again, and delete it.
+    assert client.patch(f"{owner}/brief/history/{rev3['id']}", json={"shared": True}).status_code == 200
+    assert browser.get(api + "/project").json()["shared_brief"]["id"] == rev3["id"]
+    assert not browser.get(api + "/project").json()["shared_brief"]["approvals"]
+    assert client.patch(f"{owner}/brief/history/{rev3['id']}", json={"shared": False}).status_code == 200
+    deleted = client.delete(f"{owner}/brief/history/{rev3['id']}")
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+    assert [row["number"] for row in client.get(owner + "/brief/history").json()["items"]] == [2, 1]
+    fallback = browser.get(api + "/project").json()["shared_brief"]
+    assert fallback["id"] == rev2["id"] and fallback["approved_count"] == 1 and fallback["fully_approved"] is True
+    assert client.patch(f"{owner}/brief/history/{rev3['id']}", json={"shared": True}).status_code == 404
+    assert browser.post(api + "/reviews", json={
+        "kind": "approval", "body": "Deleted revision.", "entity_id": rev3["id"],
+        "revision": rev3["revision"]}).status_code == 409
+    # Clients can never administer revision visibility or deletion.
+    assert browser.patch(api + f"/brief/history/{rev2['id']}", json={"shared": False}).status_code == 403
+    assert browser.delete(api + f"/brief/history/{rev2['id']}").status_code == 403
+
+    # Hiding the remaining shared revisions removes client access until a new one is saved.
+    assert client.patch(f"{owner}/brief/history/{rev2['id']}", json={"shared": False}).status_code == 200
+    assert browser.get(api + "/project").json()["shared_brief"]["id"] == rev1["id"]
+    assert client.delete(f"{owner}/brief/history/{rev1['id']}").status_code == 200
+    empty = browser.get(api + "/project").json()
+    assert empty["shared_brief"] is None and empty["brief_revision"] == ""
+    assert browser.get(api + "/brief/history").json()["items"] == []
+    # Reading after deletion must not resurrect a deleted revision.
+    assert browser.get(api + "/project").json()["shared_brief"] is None
+    assert [row["id"] for row in client.get(owner + "/brief/history").json()["items"]] == [rev2["id"]]
+    assert browser.get(api + "/brief/history").json()["items"] == []
+
+    # A later saved content revision appears fresh with no old approvals.
+    save_doc(client, pid, "Fourth scope.", owner_revision(client, pid))
+    fresh = browser.get(api + "/project").json()["shared_brief"]
+    assert fresh["number"] == 4 and fresh["document"] == doc("Fourth scope.")
+    assert fresh["approvals"] == [] and fresh["fully_approved"] is False

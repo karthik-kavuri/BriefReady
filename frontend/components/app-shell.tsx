@@ -13,7 +13,10 @@ import {
   Plus,
   X,
   ChevronRight,
+  FileText,
+  FolderKanban,
   LogOut,
+  Search,
   UserRound,
   Settings,
 } from "lucide-react";
@@ -22,7 +25,9 @@ import { api, request } from "@/lib/api";
 import type { ProjectSummary } from "@/lib/types";
 import { projectSection, projectSections } from "@/components/project-navigation";
 import { AccountIdentity } from "@/components/account-identity";
+import { BrandLoader } from "@/components/brand-loader";
 import { ClientAppShell } from "@/components/client-app-shell";
+import { CommandPalette, type PaletteItem } from "@/components/command-palette";
 import { Button, Progress } from "@/components/ui/primitives";
 import { useResource } from "@/components/collaboration/shared";
 
@@ -46,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [recent, setRecent] = React.useState<ProjectSummary[]>([]);
   const [accessStatus, setAccessStatus] = React.useState<"checking" | "allowed" | "denied">("checking");
   const [accountRole, setAccountRole] = React.useState<"freelancer" | "client" | null>(null);
+  const [commandOpen, setCommandOpen] = React.useState(false);
   const requiredRole = pathname.startsWith("/clients") ? "client"
     : pathname === "/account" ? "account"
       : pathname === "/new" || pathname === "/dashboard" || pathname.startsWith("/projects") ? "freelancer" : null;
@@ -176,6 +182,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [projectId]);
 
+  React.useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
   const toggle = () => {
     setCollapsed((c) => {
       window.localStorage.setItem("br.sidebar.collapsed", c ? "0" : "1");
@@ -183,8 +200,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const paletteItems: PaletteItem[] = [
+    { id: "dashboard", label: "Dashboard", detail: "Workspace overview", href: "/dashboard", icon: LayoutDashboard },
+    { id: "projects", label: "All projects", detail: "Search and manage projects", href: "/projects", icon: FolderKanban },
+    { id: "new-project", label: "New project", detail: "Create a brief from a client request", href: "/new", icon: Plus },
+    ...recent.map((project) => ({
+      id: project.id,
+      label: project.name,
+      detail: project.client_name || "Project workspace",
+      href: `/projects/${project.id}`,
+      icon: FileText,
+    })),
+  ];
+
   if (requiredRole && accessStatus !== "allowed") {
-    return <main className="br-auth-loading" aria-live="polite">Checking workspace access…</main>;
+    return <main className="br-auth-loading"><BrandLoader label="Checking workspace access…" /></main>;
   }
 
   if (pathname === "/account" && accountRole === "client") {
@@ -379,6 +409,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Brand />
             </Link>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Search workspace"
+            title="Search workspace"
+            onClick={() => setCommandOpen(true)}
+          >
+            <Search className="h-4 w-4" />
+          </Button>
           {inProject && projectId ? (
             <>
               <Link
@@ -428,6 +467,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="mono min-w-8 text-right">{Math.round(projectContext.progress)}%</span>
               </div>
             ) : null}
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="Search workspace"
+              title="Search workspace (⌘K)"
+              className="flex h-9 shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3 text-xs text-faint transition-colors hover:border-accent/30 hover:text-ink"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Search workspace</span>
+              <kbd className="rounded bg-raised px-1.5 py-0.5 text-[10px]">⌘ K</kbd>
+            </button>
             {inProject && projectId ? (
               <Link
                 href={`/projects/${projectId}/settings`}
@@ -443,6 +493,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         {pathname === "/account" ? children : <main id="main" className="min-w-0 flex-1">{children}</main>}
       </div>
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} items={paletteItems} />
     </div>
   );
 }

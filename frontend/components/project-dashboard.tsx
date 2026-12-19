@@ -5,7 +5,8 @@ import * as React from "react";
 import { FolderKanban, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectSummary } from "@/lib/types";
-import { Button, Card, Skeleton } from "@/components/ui/primitives";
+import { BrandLoader } from "@/components/brand-loader";
+import { Button, Card } from "@/components/ui/primitives";
 import { EmptyState, SearchField } from "@/components/bits";
 import { ProjectSummaryCard } from "@/components/project-summary-card";
 import { timeAgo } from "@/lib/utils";
@@ -75,7 +76,7 @@ export function ProjectDashboard() {
         </div>
 
         {error ? <Card className="homepage-table-empty"><p role="alert" className="text-sm text-danger">{error}</p><Button variant="secondary" onClick={load}>Retry</Button></Card>
-        : !shown ? <Skeleton className="h-52 w-full" />
+        : !shown ? <div className="br-loader-panel"><BrandLoader label="Loading projects…" /></div>
         : shown.length ? <div className="studio-project-grid">
             {shown.map((project) => {
               const collaboration = project.collaboration;

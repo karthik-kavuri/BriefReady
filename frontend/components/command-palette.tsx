@@ -1,61 +1,41 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import {
-  FileText,
-  LayoutDashboard,
-  FolderOpen,
-  Plus,
-  Search,
-} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Search } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import type { ProjectSummary } from "@/lib/types";
 import { Input } from "@/components/ui/primitives";
+
+export type PaletteItem = {
+  id: string;
+  label: string;
+  detail: string;
+  href: string;
+  icon: LucideIcon;
+};
 
 export function CommandPalette({
   open,
   onOpenChange,
-  projects,
+  items,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  projects: ProjectSummary[];
+  items: PaletteItem[];
 }) {
   const router = useRouter();
   const [query, setQuery] = React.useState("");
   const [selected, setSelected] = React.useState(0);
-  const actions = [
-    {
-      label: "Dashboard",
-      detail: "Workspace overview",
-      href: "/",
-      icon: LayoutDashboard,
-    },
-    {
-      label: "All projects",
-      detail: "Search and manage projects",
-      href: "/projects",
-      icon: FolderOpen,
-    },
-    {
-      label: "Analyze a new request",
-      detail: "Create a brief from a client message",
-      href: "/?new=1",
-      icon: Plus,
-    },
-    ...projects.map((p) => ({
-      label: p.name,
-      detail: p.client_name || "Project workspace",
-      href: `/projects/${p.id}`,
-      icon: FileText,
-    })),
-  ].filter((a) =>
-    `${a.label} ${a.detail}`.toLowerCase().includes(query.toLowerCase()),
+  const matches = items.filter((a) =>
+    `${a.label} ${a.detail}`.toLowerCase().includes(query.trim().toLowerCase()),
   );
   React.useEffect(() => {
     setQuery("");
     setSelected(0);
   }, [open]);
+  React.useEffect(() => {
+    setSelected(0);
+  }, [query]);
   const go = (href: string) => {
     onOpenChange(false);
     router.push(href);
@@ -72,66 +52,53 @@ export function CommandPalette({
           <Input
             autoFocus
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelected(0);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder="Search projects or actions…"
             aria-label="Search commands"
             className="h-11 pl-10"
             role="combobox"
             aria-expanded="true"
             aria-controls="command-results"
-            aria-activedescendant={
-              actions[selected] ? `command-${selected}` : undefined
-            }
+            aria-activedescendant={matches[selected] ? `command-${matches[selected].id}` : undefined}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setSelected((i) => Math.min(actions.length - 1, i + 1));
+                setSelected((i) => Math.min(Math.max(0, matches.length - 1), i + 1));
               }
               if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setSelected((i) => Math.max(0, i - 1));
               }
-              if (e.key === "Enter" && actions[selected]) {
+              if (e.key === "Enter" && matches[selected]) {
                 e.preventDefault();
-                go(actions[selected].href);
+                go(matches[selected].href);
               }
             }}
           />
         </div>
-        <div
-          id="command-results"
-          role="listbox"
-          className="mt-3 max-h-80 overflow-y-auto"
-        >
-          {actions.length ? (
-            actions.map((a, i) => (
+        <div id="command-results" role="listbox" className="mt-3 max-h-80 overflow-y-auto">
+          {matches.length ? (
+            matches.map((a, i) => (
               <button
-                id={`command-${i}`}
-                key={a.href}
+                type="button"
+                id={`command-${a.id}`}
+                key={`${a.id}-${a.href}`}
                 role="option"
                 aria-selected={i === selected}
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left ${i === selected ? "bg-[#edf0fc]" : "hover:bg-raised"}`}
+                onMouseEnter={() => setSelected(i)}
                 onClick={() => go(a.href)}
               >
                 <a.icon className="h-4 w-4 text-info" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
-                    {a.label}
-                  </span>
-                  <span className="block text-xs text-muted">{a.detail}</span>
+                  <span className="block truncate text-sm font-medium">{a.label}</span>
+                  <span className="block truncate text-xs text-muted">{a.detail}</span>
                 </span>
-                {i === selected && (
-                  <span className="text-xs text-faint">↵</span>
-                )}
+                {i === selected && <span className="text-xs text-faint">↵</span>}
               </button>
             ))
           ) : (
-            <p className="p-5 text-sm text-muted">
-              No matching projects or actions.
-            </p>
+            <p className="p-5 text-sm text-muted">No matching projects or actions.</p>
           )}
         </div>
         <p className="mt-3 border-t border-line pt-3 text-xs text-faint">

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from app.models import BriefVersion, ClientResponse, Deliverable, Project, Reque
 from app.ratelimit import limit
 from app.schemas import ApproveIn, BriefHelperIn, BriefUpdate, ShareReviewIn
 from app.serializers import brief_version, deliverable as ser_deliverable, workspace_payload
-from app.services import ai, brief_ai, collaboration, live_brief, workspace
+from app.services import ai, brief_ai, collaboration, jobs, live_brief, workspace
 from app.session import AnonSession, get_project, get_session
 from app.routers.deps import owned
 
@@ -96,12 +96,22 @@ def review_share(
 
 @router.post("/projects/{project_id}/brief/refresh")
 def refresh(
+    request: Request,
+    response: Response,
     project: Project = Depends(get_project),
     db: Session = Depends(get_db),
 ):
-    project = collaboration.write_lock(db, project.id)
-    row = workspace.refresh_brief(db, project, force=True)
-    return brief_version(row)
+    limit(request, "write", 5)
+    if jobs.get_active_job(db, project.id):
+        raise HTTPException(status_code=409, detail="Wait for the current project operation to finish.")
+    row = workspace.working_brief(db, project)
+    row.stale = True
+    db.commit()
+    job, created = jobs.enqueue_job(db, project, "refresh_brief", {"force": True})
+    if not created and job.kind != "refresh_brief":
+        raise HTTPException(status_code=409, detail="Wait for the current project operation to finish.")
+    response.status_code = 202
+    return workspace_payload(db, project)
 
 
 @router.post("/projects/{project_id}/brief/suggestion/{decision}")
@@ -143,6 +153,8 @@ def set_brief_sharing(
         changed = not project.brief_shared
         project.brief_shared = True
         row = live_brief.sync_shared_revision(db, project, draft=draft)
+        if row is not None and not row.shared:
+            row.shared = True
         if changed:
             collaboration.record(
                 db, project, collaboration.owner_actor(project, db), "brief_shared",

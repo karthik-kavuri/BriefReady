@@ -1,6 +1,7 @@
 "use client";
 
 import { Brand } from "@/components/brand";
+import { BrandLoader } from "@/components/brand-loader";
 import Link from "next/link";
 import Image from "next/image";
 import React from "react";
@@ -63,7 +64,7 @@ export function AuthPage({ role, mode }: { role: "freelancer" | "client"; mode: 
     });
   };
 
-  if (checkingSession) return <main className="br-auth-loading" aria-live="polite">Checking account…</main>;
+  if (checkingSession) return <main className="br-auth-loading"><BrandLoader label="Checking account…" /></main>;
 
   return <main className="br-auth-page" id="main">
     <header className="br-auth-header">

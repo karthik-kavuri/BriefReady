@@ -42,11 +42,18 @@ export function subscribeLive(path: string | null, listener: () => void): () => 
     source.addEventListener("refresh", () => {
       created.listeners.forEach((notify) => notify());
     });
-    // Do not let a rejected stream retry forever; the next focus or reload
-    // re-establishes it after permissions or the server recover.
+    // EventSource retries interrupted streams. Refresh once after reconnect
+    // to recover changes made while the connection was down.
+    let interrupted = false;
+    source.onopen = () => {
+      if (interrupted) created.listeners.forEach(notify => notify());
+      interrupted = false;
+    };
     source.onerror = () => {
-      source.close();
-      if (liveChannels.get(url) === created) liveChannels.delete(url);
+      interrupted = true;
+      if (source.readyState === EventSource.CLOSED && liveChannels.get(url) === created) {
+        liveChannels.delete(url);
+      }
     };
     liveChannels.set(url, created);
     channel = created;
@@ -54,7 +61,7 @@ export function subscribeLive(path: string | null, listener: () => void): () => 
   channel.listeners.add(listener);
   return () => {
     const current = liveChannels.get(url);
-    if (!current) return;
+    if (!current || current !== channel) return;
     current.listeners.delete(listener);
     if (!current.listeners.size) {
       current.source.close();

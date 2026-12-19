@@ -153,6 +153,21 @@ class ProjectPlannerAgent(BaseAgent):
     feature_key = "project_planning"
 
     def execute(self, db, ctx, state):
+        with ai.track_ai_telemetry() as telemetry:
+            result = self._generate(ctx)
+        fallbacks = telemetry["fallback_events"]
+        result.model_used = telemetry["stage_models"].get("project_plan", result.model_used)
+        result.private_diagnostics["stage_models"] = telemetry["stage_models"]
+        result.llm_calls = telemetry["provider_calls"] or result.llm_calls
+        if fallbacks:
+            result.fallback_used = True
+            result.fallback_reason = fallbacks[-1]["reason"]
+        if state is not None:
+            state.llm_calls += result.llm_calls
+            state.fallback_count += len(fallbacks)
+        return result
+
+    def _generate(self, ctx):
         started = monotonic()
         payload = ctx.metadata["planner"]
         existing = Plan.model_validate(payload["existing"])
@@ -245,8 +260,6 @@ class ProjectPlannerAgent(BaseAgent):
                     quality = review_plan(payload, proposal)
                     if not quality.approved:
                         raise ValueError("Review found unsupported work: " + " / ".join(quality.violations[:4])[:600])
-                if state is not None:
-                    state.llm_calls += attempts
                 return AgentResult(agent_name=self.name, role=self.role, feature_key=self.feature_key,
                                    model_used=ai.model_name(review=True), llm_calls=attempts,
                                    private_diagnostics={"parsed_proposal": candidates[-1],
@@ -264,8 +277,6 @@ class ProjectPlannerAgent(BaseAgent):
                 log.warning("Planner provider call failed: %s", reason)
                 if not exc.retry_with_model:
                     break
-        if state is not None:
-            state.llm_calls += attempts
         return AgentResult(agent_name=self.name, role=self.role, feature_key=self.feature_key,
                            model_used=ai.model_name(review=True), status=AgentStatus.FAILED,
                            duration_ms=round((monotonic() - started) * 1000),

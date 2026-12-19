@@ -6,7 +6,8 @@ import React from "react";
 import { RichDocument } from "@/components/rich-document";
 import type { JSONContent } from "@tiptap/react";
 import { ArrowUpRight, Check, CheckCircle2, Download, FileText, History, ListChecks, MessageSquare, Users } from "lucide-react";
-import { Button, Input, Progress, Textarea } from "@/components/ui/primitives";
+import { BrandLoader } from "@/components/brand-loader";
+import { Badge, Button, Input, Progress, Textarea } from "@/components/ui/primitives";
 import { call, Feedback, Panel, Review, SharedProject, useAction, usePagedItems, useResource } from "./shared";
 import { parseBriefText, richDocumentText } from "@/lib/brief-document";
 import { cn } from "@/lib/utils";
@@ -107,9 +108,8 @@ export function ClientAnswerHistory({ api, root, questionId }: {
   </Panel>;
 }
 
-export function ClientBrief({ project, api, refresh }: { project: SharedProject; api: string; refresh: () => Promise<void> }) {
+export function ClientBrief({ project, api, root, refresh }: { project: SharedProject; api: string; root: string; refresh: () => Promise<void> }) {
   const brief = project.shared_brief;
-  const history = usePagedItems<SharedHistoryItem>(brief ? `${api}/brief/history` : null);
   const approval = useAction();
   const correction = useAction();
   const [confirmed, setConfirmed] = React.useState(false);
@@ -156,7 +156,6 @@ export function ClientBrief({ project, api, refresh }: { project: SharedProject;
         : "View only for this revision";
   const statusTone = myStatus === "approved" ? "accent" : myStatus === "changes_requested" ? "warn" : "neutral";
   const revisionLabel = brief.number ? `Revision ${brief.number}` : `Revision ${brief.revision.slice(0, 12)}`;
-  const otherRevisions = history.items.filter((row) => row.id !== brief.id);
 
   return <Panel title="Project brief" intro="This is the exact saved brief your freelancer maintains. Everyone authorized sees the same document and current revision.">
     <div className="space-y-3">
@@ -176,10 +175,14 @@ export function ClientBrief({ project, api, refresh }: { project: SharedProject;
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href={`${root}/brief/history`}
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-line bg-raised px-3 text-[13px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised/80">
+            <History className="h-3.5 w-3.5" aria-hidden="true" /> Brief History
+          </Link>
           <Button size="sm" variant="secondary" loading={downloading} onClick={() => void downloadPdf()}>
             <Download className="h-3.5 w-3.5" /> Download PDF
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Refresh brief" onClick={() => void Promise.all([refresh(), history.load()])}>
+          <Button size="sm" variant="ghost" aria-label="Refresh brief" onClick={() => void refresh()}>
             Refresh
           </Button>
         </div>
@@ -252,41 +255,6 @@ export function ClientBrief({ project, api, refresh }: { project: SharedProject;
         You have requested corrections to this revision. The freelancer will review your request; a new revision will require fresh approval.
       </p> : null}
 
-      <section className="br-sheet space-y-3" aria-label="Brief approval and revision history">
-        <div className="flex items-center gap-2">
-          <History className="h-4 w-4 text-faint" />
-          <h2 className="font-semibold text-ink">Approval and revision history</h2>
-        </div>
-        <p className="text-sm text-muted">Previous revisions are view-only. Contact your freelancer if you need a change.</p>
-        {history.error ? <Feedback error={history.error} /> : null}
-        {history.loading ? <p className="text-sm text-muted" role="status">Loading history…</p> : otherRevisions.length ? (
-          <>
-            <p className="text-xs text-muted">Showing {otherRevisions.length} of {Math.max(0, history.total - (history.items.some(row => row.id === brief.id) ? 1 : 0))} previous revisions</p>
-            <div className="max-h-[34rem] space-y-2 overflow-y-auto pr-1">
-              {otherRevisions.map((row) => <details key={row.id} className="rounded-lg border border-line bg-white p-3">
-                <summary className="cursor-pointer text-sm font-medium text-ink">
-                  Revision {row.number ?? row.revision.slice(0, 12)} · {new Date(row.created_at).toLocaleString()} · {row.approvals.length}/{row.required} approvals
-                </summary>
-                <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-line p-3">
-                  {row.document ? <RichDocument document={row.document} /> : <ClientBriefPreview text={row.body} projectName={project.name} />}
-                </div>
-                {row.document && <div className="mt-2">
-                  <Button size="sm" variant="ghost" loading={downloading} onClick={() => void downloadPdfText(richDocumentText(row.document!), rowTitle(row))}>
-                    Download PDF
-                  </Button>
-                </div>}
-                {row.approvals.length ? <div className="mt-2 max-h-24 space-y-1 overflow-y-auto">
-                  {row.approvals.map((approvalRow) => <p key={`${approvalRow.id ?? approvalRow.name}-${approvalRow.date}`} className="text-xs text-muted">
-                    {approvalRow.name} — Approved · {new Date(approvalRow.date).toLocaleString()}
-                  </p>)}
-                </div> : <p className="mt-2 text-xs text-muted">No approvals were recorded for this revision.</p>}
-              </details>)}
-            </div>
-            {history.hasMore ? <Button variant="secondary" size="sm" className="w-full"
-              loading={history.loadingMore} onClick={() => void history.loadMore()}>Load older revisions</Button> : null}
-          </>
-        ) : <p className="text-sm text-muted">This is the first shared revision. Earlier revisions and approvals will be preserved here.</p>}
-      </section>
     </div>
   </Panel>;
 }
@@ -299,7 +267,106 @@ interface SharedHistoryItem {
   document?: JSONContent | null;
   created_at: string;
   required: number;
+  current: boolean;
+  shared?: boolean;
   approvals: { id?: string; actor_id?: string; name: string; date: string }[];
+}
+
+export function ClientBriefHistory({ project, api, root }: { project: SharedProject; api: string; root: string }) {
+  const brief = project.shared_brief;
+  const history = usePagedItems<SharedHistoryItem>(brief ? `${api}/brief/history` : null);
+  const [downloading, setDownloading] = React.useState<string | null>(null);
+  const revisionLabel = (row: SharedHistoryItem) =>
+    row.number ? `Revision ${row.number}` : `Revision ${row.revision.slice(0, 12)}`;
+  const rowTitle = (row: SharedHistoryItem) => {
+    if (!row.document) return project.name;
+    const heading = row.document.content?.find((node) => node.type === "heading")?.content?.[0]?.text;
+    return heading || project.name;
+  };
+  const downloadRowPdf = async (row: SharedHistoryItem) => {
+    setDownloading(row.id);
+    try {
+      const { downloadBriefPdf } = await import("@/lib/brief-pdf");
+      await downloadBriefPdf(row.document ? richDocumentText(row.document) : row.body, rowTitle(row));
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  if (!brief) {
+    return <Panel title="Brief History" back={`${root}/brief`}>
+      <div className="br-sheet">
+        <h2 className="font-semibold text-ink">No shared brief yet</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          The freelancer has not shared a brief with this workspace. When sharing is enabled, shared revisions and their
+          approval records will appear here.
+        </p>
+      </div>
+    </Panel>;
+  }
+
+  return <Panel title="Brief History" back={`${root}/brief`}
+    intro="Every shared revision of the project brief is preserved here as a read-only record. Approvals always apply to the exact revision shown.">
+    <div className="space-y-3">
+      <div className="br-sheet flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Shared brief revisions</p>
+          <p className="mt-1 text-sm text-ink">
+            Current revision: {brief.number ? `Revision ${brief.number}` : `Revision ${brief.revision.slice(0, 12)}`}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Only revisions your freelancer has chosen to share with clients appear in this history.
+          </p>
+        </div>
+        <Link href={`${root}/brief`}
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-line bg-raised px-3 text-[13px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised/80">
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Current brief
+        </Link>
+      </div>
+
+      {history.error ? <div className="br-sheet">
+        <p role="alert" className="text-sm text-danger">{history.error}</p>
+        <Button className="mt-2" size="sm" variant="ghost" onClick={() => void history.load()}>Retry history</Button>
+      </div> : null}
+      {history.loading ? <div className="br-sheet"><BrandLoader inline label="Loading brief history…" /></div> : null}
+      {!history.loading && !history.error && !history.items.length ?
+        <p className="br-sheet text-sm text-muted">No shared revisions are available yet.</p> : null}
+      {history.items.length > 0 ? <>
+        <p className="text-xs text-muted">Showing {history.items.length} of {history.total} shared revisions</p>
+        <div className="studio-history-list">
+          {history.items.map((row) => {
+            const current = row.id === brief.id || row.current === true;
+            return <details key={row.id} className="studio-history-row">
+              <summary className="studio-history-summary">
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {revisionLabel(row)}
+                  {current ? <Badge tone="accent">Current</Badge> : null}
+                  <span className="text-xs font-normal text-muted">
+                    {new Date(row.created_at).toLocaleString()} · {row.approvals.length}/{row.required} approvals
+                  </span>
+                </span>
+              </summary>
+              <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-line p-3">
+                {row.document ? <RichDocument document={row.document} /> : <ClientBriefPreview text={row.body} projectName={project.name} />}
+              </div>
+              {row.approvals.length ? <div className="mt-2 max-h-24 space-y-1 overflow-y-auto">
+                {row.approvals.map((approvalRow) => <p key={`${approvalRow.id ?? approvalRow.name}-${approvalRow.date}`} className="text-xs text-muted">
+                  {approvalRow.name} — Approved · {new Date(approvalRow.date).toLocaleString()}
+                </p>)}
+              </div> : <p className="mt-2 text-xs text-muted">No approvals were recorded for this revision.</p>}
+              <div className="mt-2 border-t border-line pt-2">
+                <Button size="sm" variant="ghost" loading={downloading === row.id} onClick={() => void downloadRowPdf(row)}>
+                  <Download className="h-3 w-3" aria-hidden="true" /> Download PDF
+                </Button>
+              </div>
+            </details>;
+          })}
+        </div>
+        {history.hasMore ? <Button className="w-full" variant="secondary" size="sm"
+          loading={history.loadingMore} onClick={() => void history.loadMore()}>Load older revisions</Button> : null}
+      </> : null}
+    </div>
+  </Panel>;
 }
 
 function ClientBriefPreview({ text, projectName }: { text: string; projectName: string }) {

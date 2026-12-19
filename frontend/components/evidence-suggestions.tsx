@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { EvidenceSuggestion } from "@/lib/types";
+import { BrandLoader } from "@/components/brand-loader";
 import { Button, Textarea } from "@/components/ui/primitives";
 import { call, Feedback, useResource } from "@/components/collaboration/shared";
 
@@ -83,7 +84,7 @@ export function EvidenceSuggestions({ projectId, surface, targetId = "", operati
       {(error || context.error) && <Button type="button" variant="secondary" onClick={() => { void context.load(); setAttempt(value => value + 1); }}>Retry suggestions</Button>}
     </div>
     <Feedback error={error || context.error} busy={loading} />
-    {loading && <p role="status" className="text-sm text-muted">Reviewing the evidence for this draft…</p>}
+    {loading && <BrandLoader inline label="Reviewing the evidence for this draft…" />}
     {!loading && !error && !context.error && current.length === 0 && <p className="text-sm text-muted">No further suggestions for this draft.</p>}
     <div className="space-y-3">{current.map(item => <SuggestionCard key={item.id} item={item} project={projectId}
       onUse={surface === "planner" && (item.action !== "task" || (!targetId && !!item.target_id)) ? undefined : onUse} onChanged={onChanged} />)}</div>

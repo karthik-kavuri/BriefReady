@@ -68,33 +68,81 @@ type ClientBoardProps = {
 
 export type QuestionsBoardProps = OwnerBoardProps | ClientBoardProps;
 
+const automaticSuggestionRequests = new Map<string, Promise<{ items: AnswerSuggestion[] }>>();
+
+function loadAutomaticSuggestions(url: string, revision?: string) {
+  const key = JSON.stringify([url, revision]);
+  const existing = automaticSuggestionRequests.get(key);
+  if (existing) return existing;
+  const request = call<{ items: AnswerSuggestion[] }>(url);
+  automaticSuggestionRequests.set(key, request);
+  const cleanup = () => {
+    if (automaticSuggestionRequests.get(key) === request) automaticSuggestionRequests.delete(key);
+  };
+  request.then(cleanup, cleanup);
+  return request;
+}
+
 export function QuestionsBoard(props: QuestionsBoardProps) {
   const questions = props.mode === "owner" ? props.project.questions : props.questions;
   const requirements = props.mode === "owner" ? props.project.requirements : props.requirements ?? [];
   const [automatic, setAutomatic] = React.useState<AnswerSuggestion[]>([]);
   const [automaticError, setAutomaticError] = React.useState("");
+  const [automaticLoading, setAutomaticLoading] = React.useState(false);
   const [retryDrafts, setRetryDrafts] = React.useState(0);
   const generationRevision = props.mode === "owner" ? props.project.suggestion_revision : props.suggestionRevision;
   const suggestionApi = props.mode === "owner" ? `/collaboration/owner/${props.project.id}` : props.api;
-  const questionSignature = questions.filter(q => !q.dismissed && q.status === "open").map(q => `${q.id}:${q.text}`).join("|");
+  const questionSignature = JSON.stringify(questions
+    .filter(q => !q.dismissed && q.status === "open")
+    .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))
+    .map(q => [q.id, q.text]));
+  const { push } = useToast();
+  const [query, setQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [open, setOpen] = React.useState<Record<string, boolean>>(() => {
+    if (props.mode !== "client") return {};
+    const firstOpen = [...props.questions]
+      .filter((question) => !question.dismissed && question.status === "open")
+      .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))[0];
+    return firstOpen ? { [firstOpen.id]: true } : {};
+  });
   React.useEffect(() => {
     let cancelled = false;
-    setAutomatic([]); setAutomaticError("");
+    setAutomatic([]); setAutomaticError(""); setAutomaticLoading(false);
     // Owner drafts are requested only when the freelancer asks for suggestions
     // on a specific question. Client boards keep automatic project-question drafts.
-    if (props.mode === "owner" || !questionSignature) return;
-    void call<{ items: AnswerSuggestion[] }>(`${suggestionApi}/suggestions`).then(data => {
-      if (!cancelled) setAutomatic(data.items);
-    }).catch(() => { if (!cancelled) setAutomaticError("Suggested answers could not be updated. Your answers are unchanged."); });
+    if (props.mode === "owner" || questionSignature === "[]") return;
+    const ids = (JSON.parse(questionSignature) as [string, string][]).map(([id]) => id);
+    // Deliver the first expanded question immediately, then review the rest in
+    // independent batches so a failed review cannot hide already verified drafts.
+    const prepare = async () => {
+      setAutomaticLoading(true);
+      let querySize = 1;
+      while (ids.length && !cancelled) {
+        const query = new URLSearchParams();
+        const batch = ids.splice(0, querySize);
+        querySize = 8;
+        for (const id of batch) query.append("targets", id);
+        try {
+          const data = await loadAutomaticSuggestions(`${suggestionApi}/suggestions?${query}`, generationRevision);
+          if (cancelled) return;
+          if (generationRevision && data.items.some(item => item.revision !== generationRevision)) {
+            setAutomaticError("The project changed. Refresh to review the latest suggestions.");
+            break;
+          }
+          setAutomatic(current => [...current, ...data.items]);
+        } catch {
+          if (!cancelled) setAutomaticError("Some suggestions are unavailable. You can still write your answer.");
+        }
+      }
+      if (!cancelled) setAutomaticLoading(false);
+    };
+    void prepare();
     return () => { cancelled = true; };
   }, [props.mode, suggestionApi, generationRevision, questionSignature, retryDrafts]);
   const suggestions = (props.mode === "client" ? props.suggestions ?? automatic : automatic)
     .filter(item => !generationRevision || item.revision === generationRevision);
   const suggestionsError = (props.mode === "client" ? props.suggestionsError : "") || automaticError;
-  const { push } = useToast();
-  const [query, setQuery] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("all");
-  const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [adding, setAdding] = React.useState(false);
   const [newQuestion, setNewQuestion] = React.useState("");
   const [newPriority, setNewPriority] = React.useState(3);
@@ -242,9 +290,16 @@ export function QuestionsBoard(props: QuestionsBoardProps) {
         </div>
       </div>
 
-      {suggestionsError && (
+      {automaticLoading && (
+        <p role="status" className="mb-3 flex items-center gap-2 text-xs text-muted">
+          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+          {suggestions.length ? "Preparing the remaining suggestions…" : "Checking suggested answers against the project…"}
+          You can answer while you wait.
+        </p>
+      )}
+      {suggestionsError && !automaticLoading && (
         <p className="mb-2 rounded-lg border border-line bg-bg/60 p-3 text-xs text-muted">
-          Suggested answers are unavailable right now. You can still write or edit your answer.
+          {suggestionsError}
           <Button variant="ghost" onClick={() => setRetryDrafts(value => value + 1)}>Retry suggestions</Button>
         </p>
       )}
@@ -445,9 +500,12 @@ function QuestionCard({
 
   React.useEffect(() => {
     setSuggestion(incomingSuggestion);
-  }, [incomingSuggestion]);
+  }, [incomingSuggestion, generationRevision]);
+  const suggestionRequest = React.useRef(0);
   React.useEffect(() => {
-    setSuggestion(undefined);
+    suggestionRequest.current++;
+    setSuggesting(false);
+    setSuggestionError("");
     setReviewed(false);
   }, [generationRevision]);
 
@@ -457,6 +515,7 @@ function QuestionCard({
     // A newer question or accepted project fact must not erase an in-progress answer.
     if (editingAnswer.current && q.status === "open") return;
     setAnswerDraft(q.answer);
+    setSelectedSuggestion(undefined);
     setAiDraft(false);
     setAnswering(false);
   }, [q.text, q.answer, q.status]);
@@ -471,17 +530,29 @@ function QuestionCard({
   };
 
   const suggest = async () => {
+    const request = ++suggestionRequest.current;
     setSuggesting(true);
     setSuggestionError("");
     try {
       const item = await loadSuggestion(q.id);
+      if (request !== suggestionRequest.current) return;
+      if (generationRevision && item?.revision !== generationRevision) {
+        setSuggestionError("The project changed. Refresh before requesting suggestions again.");
+        return;
+      }
       if (!item?.alternatives.length) throw new Error("No draft was returned.");
       setSuggestion(item);
-      if (mode === "owner" && !answerDraft.trim()) fillAnswerDraft(item.alternatives[0]);
+      if (mode === "owner" && !answerDraft.trim()) {
+        setAnswerDraft(current => current || item.alternatives[0]);
+        setSelectedSuggestion({ id: item.options?.[0]?.id, revision: item.revision });
+        setAiDraft(true);
+        setReviewed(false);
+        setAnswering(true);
+      }
     } catch {
-      setSuggestionError("AI drafts are unavailable. Try again or enter your answer.");
+      if (request === suggestionRequest.current) setSuggestionError("AI drafts are unavailable. Try again or enter your answer.");
     } finally {
-      setSuggesting(false);
+      if (request === suggestionRequest.current) setSuggesting(false);
     }
   };
 
@@ -737,6 +808,7 @@ function QuestionCard({
                 size="sm"
                 variant="ghost"
                 onClick={() => {
+                  setSelectedSuggestion(undefined);
                   setAnswerDraft(q.answer);
                   setAiDraft(false);
                   setReviewed(false);
@@ -863,6 +935,7 @@ function QuestionCard({
               )}
               {canEditClientAnswer && (
                 <Button size="sm" variant="secondary" onClick={() => {
+                  setSelectedSuggestion(undefined);
                   setAnswerDraft(q.answer);
                   setAnswering(value => !value);
                 }}>

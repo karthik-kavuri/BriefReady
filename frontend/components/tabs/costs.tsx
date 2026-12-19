@@ -25,6 +25,7 @@ import {
   Input,
   SectionLabel,
 } from "@/components/ui/primitives";
+import { BrandLoader } from "@/components/brand-loader";
 import { Alert, EmptyState, SearchField } from "@/components/bits";
 import { useToast } from "@/components/ui/toast";
 
@@ -32,12 +33,7 @@ const FeatureBreakdown = dynamic(
   () => import("@/components/analytics-charts").then((m) => m.FeatureBreakdown),
   {
     ssr: false,
-    loading: () => (
-      <div
-        className="h-56 animate-pulse rounded-2xl bg-raised"
-        aria-label="Loading feature breakdown"
-      />
-    ),
+    loading: () => <div className="br-loader-panel"><BrandLoader label="Loading feature breakdown…" /></div>,
   },
 );
 
@@ -74,6 +70,12 @@ export function CostsTab({
       .join(" ")
       .toLowerCase()
       .includes(s);
+  });
+  const optimizationInputs = JSON.stringify({
+    currency: project.currency,
+    budget: project.budget_paise,
+    features: project.pricing.map(({ id, name, price_paise, essential, included, priority, archived }) =>
+      [id, name, price_paise, essential, included, priority, archived]),
   });
 
   const refresh = async () => onChange(await api.getProject(project.id));
@@ -153,7 +155,7 @@ export function CostsTab({
 
   React.useEffect(() => {
     setResult(null);
-  }, [project.pricing, project.budget_paise]);
+  }, [optimizationInputs]);
   React.useEffect(() => {
     setBudget(
       project.budget_paise === null ? "" : String(project.budget_paise / 10 ** project.currency_digits),

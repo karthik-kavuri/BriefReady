@@ -77,16 +77,27 @@ TASKS["answer_suggestion_review"] = (Suggestions,
     "choices requiring confirmation, and classify new work as scope_expansion with separate approval required. "
     "Use exact evidence quotes and IDs. A question or discussion alone does not prove an answer was agreed. "
     "Do not infer private information missing from this audience's context. Never submit or confirm an answer.")
-VERSION = 16
+ANSWER_POLICY = (
+    " Give two distinct practical options per question. Keep each draft to one short first-person "
+    "decision in the client's voice. Put reasoning only in the tradeoff. Preserve the distinction "
+    "between a spending cap, a quoted estimate and an approved price. Never promise affordability, "
+    "savings, delivery dates or a specific cost without direct evidence for that exact claim. "
+    "If the choice depends on unconfirmed costs, ask for a quote before approval. "
+    "Preserve explicit exclusions and phase boundaries. Change only the decision being asked about. Do not bundle extra capabilities into an option. Avoid unsolicited expansions."
+)
+VERSION = 17
 
 
-def execute(db, project_id, task, payload):
+def execute(db, project_id, task, payload, *, telemetry=None):
     schema, purpose = TASKS[task]
-    revision = compute_input_hash({"version": VERSION, "payload": payload})
+    primary = ai.model_name(review=True)
+    revision = compute_input_hash({"version": VERSION, "model": primary, "payload": payload})
     existing = db.scalar(select(CollaborationAIResult).where(
         CollaborationAIResult.project_id == project_id, CollaborationAIResult.task == task,
         CollaborationAIResult.revision == revision))
     if existing:
+        if telemetry is not None:
+            telemetry["stage_models"][task] = existing.model
         return existing.result
     started = monotonic()
     aliases = {}
@@ -98,9 +109,19 @@ def execute(db, project_id, task, payload):
         provider_payload = {**payload, "questions": [
             {"question_id": question_ids[item["id"]], "text": item["text"], "field": item.get("field", "general")} for item in payload["questions"]
         ]}
+        purpose += ANSWER_POLICY
         purpose += " Return one item for every input question. Copy its question_id exactly (for example Q1). Leave tradeoffs inside their corresponding choice."
+        # The authorized context already carries all facts. Send review choices once,
+        # without the duplicate display-only alternatives and tradeoff arrays.
+        context = provider_payload.get("context", {})
+        if "original_request" in context:
+            provider_payload.pop("original_request", None)
+        if "questions" in context:
+            provider_payload.pop("accepted_decisions", None)
         if payload.get("candidates"):
-            provider_payload["candidates"] = {"items": [{**row, "question_id": question_ids.get(row["question_id"], row["question_id"])}
+            provider_payload["candidates"] = {"items": [
+                {"why": row["why"], "choices": row["choices"],
+                 "question_id": question_ids.get(row["question_id"], row["question_id"])}
                 for row in payload["candidates"]["items"]]}
     if task in {"discussion_review", "stakeholder_review"}:
         source_aliases = {f"S{i}": row["id"] for i, row in enumerate(payload["sources"], 1)}
@@ -115,14 +136,19 @@ def execute(db, project_id, task, payload):
         if isinstance(value, list): return [safe_data(item) for item in value]
         if isinstance(value, dict): return {key: safe_data(item) for key, item in value.items()}
         return value
+    base_purpose = purpose
     schema_feedback = []
     for attempt in range(2):
-        corrected = " The previous result omitted input questions. Return each question with its exact question_id." if attempt else ""
+        purpose = base_purpose
+        corrected = ""
+        if attempt and aliases and not schema_feedback:
+            corrected = " Return each requested question exactly once with its exact question_id."
         db.info["collaboration_provider_calls"] = db.info.get("collaboration_provider_calls", 0) + 1
         output_schema = schema.model_json_schema()
         if task in {"answer_suggestions", "answer_suggestion_review"}:
             output_schema["$defs"]["Suggestion"]["properties"]["question_id"]["enum"] = list(aliases)
             output_schema["properties"]["items"].update(minItems=len(aliases), maxItems=len(aliases))
+            output_schema["$defs"]["Suggestion"]["properties"]["choices"]["maxItems"] = 2
             choice = output_schema["$defs"]["Alternative"]
             choice["required"] = list(dict.fromkeys([*choice.get("required", []), "classification", "evidence"]))
             choice["properties"]["evidence"]["minItems"] = 1
@@ -178,7 +204,7 @@ def execute(db, project_id, task, payload):
             schema_feedback = [{"field": list(row["loc"]), "type": row["type"], "message": row["msg"]}
                                for row in error.errors(include_input=False, include_url=False)]
             provider_payload = {**provider_payload, "invalid_candidate": generated}
-            purpose += " Repair the invalid_candidate using validation_feedback. Respect all field length limits; shorten explanations and answer text without changing meaning."
+            base_purpose += " Repair the invalid_candidate using validation_feedback. Respect all field length limits; shorten explanations and answer text without changing meaning."
             continue
         if isinstance(result, Discussion):
             sources = {item["id"]: item["body"] for item in payload["sources"]}
@@ -225,7 +251,7 @@ def execute(db, project_id, task, payload):
     try:
         with db.begin_nested():
             db.add(CollaborationAIResult(project_id=project_id, task=task, revision=revision,
-                model=ai.model_name(review=True), result=data,
+                model=telemetry["stage_models"].get(task, primary) if telemetry else primary, result=data,
                 elapsed_ms=int((monotonic() - started) * 1000)))
             db.flush()
     except IntegrityError:
@@ -246,19 +272,27 @@ class CollaborationIntelligenceAgent(BaseAgent):
         started = monotonic()
         db.info["collaboration_provider_calls"] = 0
         try:
-            result = execute(db, ctx.project_id, task, ctx.metadata["payload"])
+            with ai.track_ai_telemetry() as telemetry:
+                result = execute(db, ctx.project_id, task, ctx.metadata["payload"], telemetry=telemetry)
         except (ValueError, ai.AIUnavailable) as error:
-            calls = db.info.pop("collaboration_provider_calls", 0)
-            state.llm_calls += calls
-            return AgentResult(agent_name=self.name, feature_key=task, status=AgentStatus.FAILED,
-                               model_used=ai.model_name(review=True), validation_passed=False,
-                               validation_notes=[type(error).__name__], llm_calls=calls,
-                               private_diagnostics={"failure_type": type(error).__name__, "reason": str(error)[:1000]},
-                               summary="Collaboration analysis did not produce a valid result.",
-                               duration_ms=int((monotonic() - started) * 1000))
+            failure = type(error).__name__
+            result = {}
+        else:
+            failure = None
         calls = db.info.pop("collaboration_provider_calls", 0)
+        fallbacks = telemetry["fallback_events"]
+        calls += len(fallbacks)
+        state.fallback_count += len(fallbacks)
         state.llm_calls += calls
-        return AgentResult(agent_name=self.name, feature_key=task, model_used=ai.model_name(review=True),
+        model = telemetry["stage_models"].get(task, ai.model_name(review=True))
+        db.info["collaboration_result_model"] = model
+        return AgentResult(agent_name=self.name, feature_key=task, model_used=model,
+                           status=AgentStatus.FAILED if failure else AgentStatus.COMPLETED,
+                           validation_passed=not failure, validation_notes=[failure] if failure else [],
+                           private_diagnostics={"failure_type": failure} if failure else {},
+                           summary="Collaboration analysis did not produce a valid result." if failure else "",
+                           fallback_used=bool(fallbacks),
+                           fallback_reason=fallbacks[-1]["reason"] if fallbacks else "",
                            execution_mode="provider" if calls else "cache", llm_calls=calls,
                            data=result, duration_ms=int((monotonic() - started) * 1000))
 

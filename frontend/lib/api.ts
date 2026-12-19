@@ -17,7 +17,24 @@ export class ApiError extends Error {
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// The shell and the active page can ask for the same snapshot in one render.
+// Share that read only until the next microtask. Later refreshes always fetch anew.
+const projectReads = new Map<string, Promise<unknown>>();
+
+export function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const projectSnapshot = /^\/api\/(projects\/[^/?]+|collaboration\/client\/[^/?]+\/project)$/.test(path);
+  if (!projectSnapshot || (init?.method ?? "GET") !== "GET" || init?.signal || init?.headers) {
+    return fetchResource<T>(path, init);
+  }
+  const pending = projectReads.get(path);
+  if (pending) return pending as Promise<T>;
+  const read = fetchResource<T>(path, init);
+  projectReads.set(path, read);
+  queueMicrotask(() => projectReads.delete(path));
+  return read;
+}
+
+async function fetchResource<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     credentials: "include",
@@ -257,11 +274,23 @@ export const api = {
       body: JSON.stringify({ shared }),
     }),
 
+  setBriefRevisionSharing: (projectId: string, revisionId: string, shared: boolean) =>
+    request<{ item: { id: string; number: number | null; shared: boolean } }>(
+      `/api/collaboration/owner/${encodeURIComponent(projectId)}/brief/history/${encodeURIComponent(revisionId)}`,
+      { method: "PATCH", body: JSON.stringify({ shared }) },
+    ),
+
+  deleteBriefRevision: (projectId: string, revisionId: string) =>
+    request<{ id: string; deleted: boolean }>(
+      `/api/collaboration/owner/${encodeURIComponent(projectId)}/brief/history/${encodeURIComponent(revisionId)}`,
+      { method: "DELETE" },
+    ),
+
   decideBriefSuggestion: (projectId: string, decision: "accept" | "reject") =>
     request(`/api/projects/${projectId}/brief/suggestion/${decision}`, { method: "POST" }),
 
   refreshBrief: (projectId: string) =>
-    request(`/api/projects/${projectId}/brief/refresh`, { method: "POST" }),
+    request<Project>(`/api/projects/${projectId}/brief/refresh`, { method: "POST" }),
 
   reviewShare: (projectId: string, kind: "brief" | "checklist" | "questions", text: string, versionId?: string) =>
     request<{ text: string }>(`/api/projects/${projectId}/brief/share-review`, {

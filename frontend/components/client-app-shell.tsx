@@ -6,9 +6,10 @@ import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import {
   ArrowLeft, Briefcase, ChevronsLeft, ChevronsRight, FileText, LayoutDashboard,
-  ListChecks, LogOut, Menu, MessageSquare, Plus, Settings, Users, X,
+  ListChecks, LogOut, Menu, MessageSquare, Plus, Search, Settings, Users, X,
 } from "lucide-react";
 import { AccountIdentity } from "@/components/account-identity";
+import { CommandPalette, type PaletteItem } from "@/components/command-palette";
 import { Button } from "@/components/ui/primitives";
 import { call, useResource } from "@/components/collaboration/shared";
 import type { SharedProject } from "@/components/collaboration/shared";
@@ -24,6 +25,7 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
   const [isDesktop, setIsDesktop] = React.useState(false);
   const [loggingOut, setLoggingOut] = React.useState(false);
   const [logoutError, setLogoutError] = React.useState("");
+  const [commandOpen, setCommandOpen] = React.useState(false);
   const compact = collapsed && isDesktop;
   const isAccount = pathname === "/account";
   const isConnectionForm = pathname === "/clients/connect";
@@ -50,7 +52,6 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
     { id: "brief", label: "Project Brief", icon: FileText, allowed: permissions.includes("brief") },
     { id: "progress", label: "Project Progress", icon: ListChecks, allowed: permissions.includes("progress") || permissions.includes("tasks") },
     { id: "group", label: "Project Group", icon: Users, allowed: showGroup },
-    { id: "settings", label: "Project Settings", icon: Settings, allowed: true },
   ];
 
   React.useEffect(() => {
@@ -83,6 +84,29 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (window.localStorage.getItem("br.sidebar.collapsed") === "1") setCollapsed(true);
   }, []);
+
+  React.useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const paletteItems: PaletteItem[] = [
+    { id: "client-projects", label: "My Projects", detail: "All connected projects", href: "/clients", icon: Briefcase },
+    { id: "client-connect", label: "Add project", detail: "Connect with access credentials", href: "/clients/connect", icon: Plus },
+    ...(listResource.data?.projects ?? []).map((row) => ({
+      id: row.id,
+      label: row.name,
+      detail: row.freelancer || "Connected project",
+      href: row.status === "reconnect" ? `/clients/connect?reconnect=${row.id}` : `/clients/${row.id}`,
+      icon: FileText,
+    })),
+  ];
 
   const toggleSidebar = () => {
     setCollapsed(value => {
@@ -142,7 +166,7 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
           <p className="mt-1 truncate text-[12px] text-muted">{project?.freelancer || "Freelancer"} · Client view</p>
         </div> : null}
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-          {links.filter(link => link.id !== "settings" && link.allowed && (!isAccount || Boolean(project))).map(link => navLink(
+          {links.filter(link => link.allowed && (!isAccount || Boolean(project))).map(link => navLink(
             link.id ? `/clients/${projectId}/${link.id}` : `/clients/${projectId}`,
             link.label, link.icon, !isAccount && tab === link.id,
             link.id === "group" ? hasGroupUnread
@@ -199,6 +223,10 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
         <button type="button" onClick={() => setMobileOpen(true)} aria-label="Open navigation"
           className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-raised"><Menu className="h-4 w-4" /></button>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{project?.name ?? (isConnectionForm ? "Add project" : "My Projects")}</span>
+        <Button type="button" variant="ghost" size="icon" aria-label="Search workspace" title="Search workspace"
+          onClick={() => setCommandOpen(true)} className="h-8 w-8 shrink-0">
+          <Search className="h-4 w-4" />
+        </Button>
         {projectId ? (
           <Link href={`/clients/${projectId}/settings`} aria-label="Project settings" title="Project settings"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-raised hover:text-ink">
@@ -210,6 +238,12 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
         </Button>
       </header>
       <header className="workspace-topbar sticky top-0 z-30 hidden h-14 items-center justify-end gap-3 border-b border-line bg-bg/85 px-8 backdrop-blur lg:flex">
+        <button type="button" onClick={() => setCommandOpen(true)} aria-label="Search workspace" title="Search workspace (⌘K)"
+          className="flex h-9 shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3 text-xs text-faint transition-colors hover:border-accent/30 hover:text-ink">
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Search workspace</span>
+          <kbd className="rounded bg-raised px-1.5 py-0.5 text-[10px]">⌘ K</kbd>
+        </button>
         {projectId ? (
           <Link href={`/clients/${projectId}/settings`} aria-label="Project settings" title="Project settings"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-muted hover:border-accent/30 hover:text-accent">
@@ -223,5 +257,6 @@ export function ClientAppShell({ children }: { children: React.ReactNode }) {
       {logoutError && <p role="alert" className="absolute right-8 top-16 z-50 rounded-lg border border-danger/30 bg-white px-3 py-2 text-xs text-danger">{logoutError}</p>}
       <div className="min-w-0 flex-1">{children}</div>
     </div>
+    <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} items={paletteItems} />
   </div>;
 }

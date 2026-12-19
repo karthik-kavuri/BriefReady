@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
@@ -12,6 +13,7 @@ import { subscribeLive } from "@/components/collaboration/shared";
 const sample = "Build an online clothing store with a browsable catalogue and cash on delivery. I will provide product photos. Launch before our spring collection announcement.";
 
 export default function NewProjectPage() {
+  const router = useRouter();
   const [step, setStep] = React.useState(1);
   const [name, setName] = React.useState("");
   const [client, setClient] = React.useState("");
@@ -89,7 +91,7 @@ export default function NewProjectPage() {
             </div>
           )}
           <div className="new-project-actions">
-            {step === 2 && !busy ? <Button type="button" variant="ghost" onClick={() => setStep(1)}>Back</Button> : null}
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => { if (step === 1) router.push("/dashboard"); else setStep(1); }}>Back</Button>
             {pending && failure ? <Link className="new-project-open" href={`/projects/${pending.id}?tab=request`}>Open project</Link> : null}
             <Button type="submit" variant="primary" loading={busy} disabled={step === 1 ? !name.trim() : request.trim().length < 4}>
               {step === 1 ? "Continue" : failure ? "Retry analysis" : "Analyse request"} <ArrowRight className="h-4 w-4" />

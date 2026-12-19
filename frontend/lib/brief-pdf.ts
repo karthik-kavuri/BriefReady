@@ -4,6 +4,83 @@ import { parseBriefText } from "./brief-document";
 
 const TEAL = "#087f79";
 
+function tableCells(line: string): string[] {
+  return line.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+function renderSectionLines(lines: string[], keepId: string): (Content & { id?: string })[] {
+  const out: (Content & { id?: string })[] = [];
+  let index = 0;
+  let first = true;
+  const nextId = () => first ? keepId : undefined;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) { index++; continue; }
+    if (line.startsWith("|") && /^\|\s*-/.test(lines[index + 1] ?? "")) {
+      const rows = [tableCells(line)];
+      index += 2;
+      while (index < lines.length && lines[index].startsWith("|")) rows.push(tableCells(lines[index++]));
+      const columns = Math.max(...rows.map((row) => row.length));
+      const table = rows.map((row) => Array.from({ length: columns }, (_, cell) => row[cell] ?? ""));
+      out.push({
+        id: nextId(),
+        table: {
+          headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true,
+          widths: table[0].map(() => "*"),
+          body: table.map((row, rowIndex) => row.map((cell) => ({
+            text: cell, bold: rowIndex === 0, fillColor: rowIndex === 0 ? "#eef5f4" : undefined,
+          }))),
+        },
+        layout: {
+          hLineWidth: () => 0.5, vLineWidth: () => 0.5,
+          hLineColor: () => "#d7dedf", vLineColor: () => "#d7dedf",
+          paddingTop: () => 5, paddingBottom: () => 5, paddingLeft: () => 8, paddingRight: () => 8,
+        },
+      });
+      first = false;
+      continue;
+    }
+    if (/^- \[[ x]\] /.test(line)) {
+      while (index < lines.length && /^- \[[ x]\] /.test(lines[index])) {
+        const current = lines[index++];
+        out.push({
+          id: nextId(),
+          columns: [
+            { width: 16, text: current.slice(2, 5), color: TEAL },
+            { width: "*", text: current.slice(6) },
+          ],
+          margin: [0, 0, 0, 3],
+        });
+        first = false;
+      }
+      continue;
+    }
+    if (/^\d+\. /.test(line)) {
+      const start = Number(line.split(".")[0]);
+      const items: { text: string; margin: [number, number, number, number] }[] = [];
+      while (index < lines.length && /^\d+\. /.test(lines[index])) {
+        items.push({ text: lines[index++].replace(/^\d+\. /, ""), margin: [0, 0, 0, 3] as [number, number, number, number] });
+      }
+      out.push({ id: nextId(), start, ol: items });
+      first = false;
+      continue;
+    }
+    if (line.startsWith("- ")) {
+      const items: { text: string; margin: [number, number, number, number] }[] = [];
+      while (index < lines.length && lines[index].startsWith("- ") && !/^- \[[ x]\] /.test(lines[index])) {
+        items.push({ text: lines[index++].slice(2), margin: [0, 0, 0, 3] as [number, number, number, number] });
+      }
+      out.push({ id: nextId(), ul: items });
+      first = false;
+      continue;
+    }
+    out.push({ id: nextId(), text: line, margin: [0, 0, 0, 3] as [number, number, number, number] });
+    first = false;
+    index++;
+  }
+  return out;
+}
+
 export function buildBriefPdfDefinition(text: string, title: string, exported = new Date()): TDocumentDefinitions {
   const { title: documentTitle, facts, groups } = parseBriefText(text, title);
   const content: (Content & { id?: string })[] = [
@@ -23,8 +100,8 @@ export function buildBriefPdfDefinition(text: string, title: string, exported = 
     const sectionId = `section-${sectionIndex}`;
     const keepId = `${sectionId}-keep`;
     content.push({ text: section.heading, style: "heading", headlineLevel: 1, id: sectionId });
-    const { lines, table } = section;
-    if (table) {
+    if (section.table) {
+      const table = section.table;
       content.push({
         id: keepId,
         table: {
@@ -40,31 +117,8 @@ export function buildBriefPdfDefinition(text: string, title: string, exported = 
           paddingTop: () => 5, paddingBottom: () => 5, paddingLeft: () => 8, paddingRight: () => 8,
         },
       });
-    } else if (lines.every((line) => /^- \[[ x]\] /.test(line))) {
-      for (const [index, line] of lines.entries()) {
-        content.push({
-          id: index === 0 ? keepId : undefined,
-          columns: [
-            { width: 16, text: line.slice(2, 5), color: TEAL },
-            { width: "*", text: line.slice(6) },
-          ],
-          margin: [0, 0, 0, 3],
-        });
-      }
-    } else if (lines.every((line) => /^\d+\. /.test(line))) {
-      content.push({
-        id: keepId, start: Number(lines[0].split(".")[0]),
-        ol: lines.map((line) => ({ text: line.replace(/^\d+\. /, ""), margin: [0, 0, 0, 3] })),
-      });
-    } else if (lines.every((line) => line.startsWith("- "))) {
-      content.push({
-        id: keepId,
-        ul: lines.map((line) => ({ text: line.slice(2), margin: [0, 0, 0, 3] })),
-      });
     } else {
-      for (const [index, line] of lines.entries()) {
-        content.push({ id: index === 0 ? keepId : undefined, text: line, margin: [0, 0, 0, 3] });
-      }
+      content.push(...renderSectionLines(section.lines, keepId));
     }
   }
   return {

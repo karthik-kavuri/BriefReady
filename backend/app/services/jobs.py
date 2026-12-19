@@ -260,7 +260,9 @@ def _run_job(job_id: str) -> None:
                 from app.services import planning
                 result = planning.generate(db, project, job_id, str(payload.get("phase", "")), progress_cb)
             elif kind == "refresh_brief":
-                row = workspace.refresh_brief(db, project, progress_cb=progress_cb)
+                row = workspace.refresh_brief(
+                    db, project, force=bool(payload.get("force")), progress_cb=progress_cb,
+                )
                 document = row.sections.get("suggested_document", row.sections)
                 expected = workspace.brief_fingerprints(project, workspace.compose_brief(db, project))
                 if not document.get("generated_document") or document.get("document_fact_hashes") != expected:

@@ -1,5 +1,5 @@
 """Persistent project membership, discussion, and review records."""
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -157,7 +157,9 @@ class SharedBrief(Base):
     content: Mapped[str] = mapped_column(Text)
     document: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     approvers: Mapped[list] = mapped_column(JSON, default=list)
+    shared: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
     created_at = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    deleted_at = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CollaborationAIResult(Base):

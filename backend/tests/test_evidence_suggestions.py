@@ -463,3 +463,62 @@ def test_focused_task_union_branches_keep_the_complete_suggestion_contract(clien
     result=client.get(f'/api/projects/{pid}/suggestions?surface=planner&target_id=target-task')
     assert result.status_code==200,result.text
     assert result.json()['items'][0]['action']=='note'
+
+
+def test_progressive_answer_batches_respect_visibility_and_cache(client, monkeypatch):
+    pid = setup(client, monkeypatch)
+    ids = [client.post(f"/api/projects/{pid}/questions", json={
+        "text": f"Who prepares catalogue section {i}?"
+    }).json()["id"] for i in range(4)]
+    client.post(f"/api/projects/{pid}/questions/share", json={"question_ids": ids[:3], "shared": True})
+    browser, cid, _ = viewer(client, pid, ["answer"])
+    endpoint = f"/api/collaboration/client/{cid}/suggestions"
+    calls = []
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    monkeypatch.setattr(ai, "_call_provider", answer_provider(calls))
+    try:
+        assert browser.get(endpoint, params={"targets": [ids[0], ids[3]]}).status_code == 404
+        assert browser.get(endpoint, params={"targets": ids * 3}).status_code == 422
+        assert browser.get(endpoint, params={"targets": ids[:1], "question_id": ids[1]}).status_code == 422
+        assert not calls
+        for batch in (ids[:1], ids[1:3]):
+            result = browser.get(endpoint, params={"targets": batch}).json()
+            assert {item["question_id"] for item in result["items"]} == set(batch)
+            assert all(item["reviewed"] for item in result["items"])
+            assert browser.get(endpoint, params={"targets": batch}).json() == result
+        assert [name for name, _ in calls] == ["answer_suggestions", "answer_suggestion_review"] * 2
+    finally:
+        browser.close()
+
+
+def test_answer_review_records_actual_backup_and_reuses_verified_result(client, monkeypatch):
+    from app.models import AgentRun, AgentStep
+    pid = setup(client, monkeypatch)
+    client.post(f"/api/projects/{pid}/questions", json={"text": "Who writes the catalogue copy?"})
+    monkeypatch.setattr(settings, "ai_provider", "adaption")
+    monkeypatch.setattr(settings, "adaption_model", "primary")
+    monkeypatch.setattr(settings, "adaption_review_model", "")
+    monkeypatch.setattr(settings, "adaption_fallback_model", "backup")
+    monkeypatch.setattr(ai, "is_configured", lambda: True)
+    calls = []
+
+    def provider(prompt, raw, name, schema, max_tokens, *, model):
+        calls.append(model)
+        if model == "primary":
+            raise ai.AIUnavailable("Synthetic timeout", retry_with_model=True)
+        return answer_provider()(prompt, raw, name, schema)
+
+    monkeypatch.setattr(ai, "_call_provider_once", provider)
+    url = f"/api/collaboration/owner/{pid}/suggestions"
+    result = client.get(url)
+    assert result.status_code == 200
+    assert client.get(url).json() == result.json()
+    assert calls == ["primary", "backup"] * 2
+    with SessionLocal() as db:
+        runs = db.scalars(select(AgentRun).where(AgentRun.project_id == pid, AgentRun.intent == "collaboration")).all()
+        assert sorted(run.fallback_count for run in runs) == [0, 0, 1, 1]
+        assert sorted(run.llm_calls for run in runs) == [0, 0, 2, 2]
+        steps = db.scalars(select(AgentStep).where(AgentStep.run_id.in_([run.id for run in runs]))).all()
+        assert all(step.model_used == "backup" for step in steps)
+        assert all(row.model == "backup" for row in db.scalars(
+            select(ProjectSuggestion).where(ProjectSuggestion.project_id == pid)))

@@ -718,12 +718,22 @@ class BriefGenerationAgent(BaseAgent):
         payload = ctx.metadata.get("brief_document_input")
         if payload and ctx.use_ai and ai.is_configured():
             from app.services.brief_document import generate
-            document = generate(payload)
+            with ai.track_ai_telemetry() as telemetry:
+                try:
+                    document = generate(payload)
+                finally:
+                    state.llm_calls += telemetry["provider_calls"]
+                    state.fallback_count += len(telemetry["fallback_events"])
+            fallbacks = telemetry["fallback_events"]
             state.brief_plan = {"document": document}
             return AgentResult(
                 agent_name=self.name, role=self.role, feature_key="project_brief_generation",
-                status=AgentStatus.COMPLETED, model_used=ai.model_name(review=True),
-                duration_ms=_ms(t0), llm_calls=2, summary="Generated and reviewed the editable project brief.",
+                status=AgentStatus.COMPLETED,
+                model_used=telemetry["stage_models"].get("project_brief_document", ai.model_name(review=True)),
+                fallback_used=bool(fallbacks), fallback_reason=fallbacks[-1]["reason"] if fallbacks else "",
+                private_diagnostics={"stage_models": telemetry["stage_models"]},
+                duration_ms=_ms(t0), llm_calls=telemetry["provider_calls"],
+                summary="Generated and reviewed the editable project brief.",
                 data=state.brief_plan,
             )
 

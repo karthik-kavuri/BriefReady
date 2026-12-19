@@ -45,7 +45,7 @@ def _store(db, snapshot, surface, target, data):
         return existing
     row = ProjectSuggestion(project_id=snapshot["project"].id, audience=audience,
         revision=snapshot["revision"], surface=surface, target_id=target,
-        fingerprint=fingerprint, data=data, model=ai.model_name(review=True))
+        fingerprint=fingerprint, data=data, model=db.info.get("collaboration_result_model") or ai.model_name(review=True))
     try:
         with db.begin_nested():
             db.add(row)
@@ -71,13 +71,14 @@ def _unchanged(db, original, connection):
     return latest
 
 
-def answers(db, project, actor, connection=None, question_id=None):
+def answers(db, project, actor, connection=None, question_id=None, *, targets=None):
     snapshot = suggestion_context.build(db, project, actor, connection)
     snapshot["actor"].require("answer")
     context = snapshot["data"]
+    requested = {question_id} if question_id is not None else set(targets or [])
     questions = [row for row in context["questions"] if row["status"] == "open"
-                 and (question_id is None or row["id"] == question_id)]
-    if question_id and not questions:
+                 and (not requested or row["id"] in requested)]
+    if requested and len(questions) != len(requested):
         raise HTTPException(404, "Open question not found.")
     if not actor.owner and not ai.is_configured():
         return evidence_only_answers(db, snapshot, questions)

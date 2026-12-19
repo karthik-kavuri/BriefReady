@@ -23,6 +23,9 @@ type Event = { id: string; actor_id: string; name: string; role: string; descrip
 type Page<T> = { items: T[]; before: string | null };
 
 const date = (text: string) => new Date(text).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// The project owner is shown as "Admin" in member lists; chat and activity
+// headers show only the name so no role badge is attached to messages.
+const roleLabel = (role: string) => (/^project owner$/i.test(role.trim()) ? "Admin" : role);
 const reactionEmojis = ["👍", "❤️", "😂", "😮", "🙏"];
 const ROUTINE_ACTIVITY_KINDS = new Set([
   "group_created", "member_added", "member_joined", "member_updated",
@@ -68,16 +71,16 @@ export function GroupWorkspace({ api, root, owner, parts, permissions, children 
         root={root} owner={owner} mine={false} canRevert={!!can("reversal")} canComment={!!can("comment")} activityId={parts[1]} />}
       {current === "mine" && groupAccess && <Activity api={api} actor={info.actor_id}
         root={root} owner={owner} mine canRevert={!!can("reversal")} canComment={!!can("comment")} activityId={parts[1]} />}
-      {current === "members" && <div className="space-y-3">
+      {current === "members" && <div className="br-group-members-view space-y-3">
         <SearchField value={memberSearch} onChange={setMemberSearch} placeholder="Search group members" />
         <div className="br-group-members">{info.members.filter(row =>
-          `${row.name} ${row.role}`.toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())).map(row => {
-          const details = <><span className="br-person-avatar">{row.name.slice(0, 2).toUpperCase()}</span><strong>{row.name}</strong><span className="text-sm text-muted">{row.role}</span></>;
+          `${row.name} ${roleLabel(row.role)}`.toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())).map(row => {
+          const details = <><span className="br-person-avatar">{row.name.slice(0, 2).toUpperCase()}</span><strong>{row.name}</strong><span className="text-sm text-muted">{roleLabel(row.role)}</span></>;
           return owner && row.id !== info.actor_id
             ? <Link key={row.id} className="br-group-member-row" href={`${root}/members/${row.id}`}>{details}</Link>
             : <div key={row.id} className="br-group-member-row">{details}</div>;
         })}
-        {!info.members.some(row => `${row.name} ${row.role}`.toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())) &&
+        {!info.members.some(row => `${row.name} ${roleLabel(row.role)}`.toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())) &&
           <EmptyState icon={CircleCheck} title="No members match that search" description="Try another name or role." />}
         {owner && <Link className="br-solid-link" href={`${root}/members/new`}>Add member</Link>}</div>
       </div>}
@@ -103,7 +106,7 @@ function GroupSetup({ api, root, suggestedName, reload }: {
     }}>
       <div className="br-member-identity">
         <span className="br-person-avatar"><Users size={21} aria-hidden /></span>
-        <div><strong className="break-all">{name.trim() || "New group"}</strong><p className="text-sm text-muted">You · Project owner</p></div>
+        <div><strong className="break-all">{name.trim() || "New group"}</strong><p className="text-sm text-muted">You · Admin</p></div>
       </div>
       <div className="br-group-setup-fields">
         <label>Group name<Input value={name} onChange={event => setName(event.target.value)} required maxLength={200} /></label>
@@ -180,7 +183,7 @@ function Chat({ api, actor }: { api: string; actor: string }) {
           <article className="br-message" data-mine={note.actor_id === actor}>
             <div className="br-message-meta flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-full bg-white px-2 py-1">{note.name.slice(0, 1)}</span>
-              <strong>{note.name}</strong><span className="text-muted">{note.role}</span>
+              <strong>{note.name}</strong>
               <details className="br-message-actions">
                 <summary aria-label={`Message options from ${note.name}`}><MoreHorizontal size={18} aria-hidden /></summary>
                 <div className="br-message-menu">
@@ -288,7 +291,7 @@ export function Activity({ api, actor, root, owner, canComment, mine, activityId
     </label>}
     {resource.data && !events.length && <p className="text-sm text-muted">{search.trim() ? "No activity matches that search." : "No activity in this view."}</p>}
     {events.map(event => <article id={`activity-${event.id}`} key={event.id} className="br-sheet br-activity-event">
-      <p className="text-sm"><span aria-hidden className="br-activity-avatar">{event.name.slice(0, 1)}</span><strong>{event.name}</strong> <span className="text-muted">{event.role} · {date(event.created_at)}</span></p>
+      <p className="text-sm"><span aria-hidden className="br-activity-avatar">{event.name.slice(0, 1)}</span><strong>{event.name}</strong> <span className="text-muted">{date(event.created_at)}</span></p>
       <p className="mt-2 text-sm">{event.description}</p>
       {event.revision_id && owner && <div className="br-actions text-sm">
         <Link href={`${root.replace(/\/group$/, "")}/history/${event.revision_id}`}>View Change</Link>

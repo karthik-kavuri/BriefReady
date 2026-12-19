@@ -4,12 +4,13 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Project } from "@/lib/types";
 import { projectSection, projectSections, type ProjectSection } from "@/components/project-navigation";
 import { call, useLiveEvents } from "@/components/collaboration/shared";
+import { BrandLoader } from "@/components/brand-loader";
 import { CurrencyPicker } from "@/components/currency-picker";
-import { Button, Card, Skeleton, Input } from "@/components/ui/primitives";
+import { Button, Card, Input } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 
 const OverviewTab = dynamic(() => import("@/components/tabs/overview").then(m => m.OverviewTab));
@@ -35,8 +36,15 @@ export function ProjectScreen({ section }: { section?: ProjectSection }) {
     : tab === "planner" ? "planner_progress"
       : ["brief", "request", "costs"].includes(tab) ? tab : null;
   const { push } = useToast();
-  const [project, setProject] = React.useState<Project | null>(null);
+  const [project, displayProject] = React.useState<Project | null>(null);
+  const readSequence = React.useRef(0);
+  const invalidateReads = React.useCallback(() => { readSequence.current++; }, []);
+  const setProject = React.useCallback((next: Project) => {
+    invalidateReads();
+    displayProject(next);
+  }, [invalidateReads]);
   const [error, setError] = React.useState("");
+  const [operationPollError, setOperationPollError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [settingsError, setSettingsError] = React.useState("");
   const [details, setDetails] = React.useState({ name: "", client_name: "", status: "", currency: "INR" });
@@ -46,17 +54,33 @@ export function ProjectScreen({ section }: { section?: ProjectSection }) {
     const query = next === "responses" ? "tab=clarification&view=history" : `tab=${next}`;
     router.replace(`/projects/${id}?${query}`, { scroll: false });
   };
+  const loadedId = React.useRef<string | null>(null);
+  const refreshProject = React.useCallback(async (reason: "open" | "live" | "poll") => {
+    const sequence = ++readSequence.current;
+    try {
+      const snapshot = await api.getProject(id);
+      if (sequence !== readSequence.current) return;
+      loadedId.current = snapshot.id;
+      displayProject(snapshot);
+      setError("");
+      setOperationPollError("");
+    } catch (cause) {
+      if (sequence !== readSequence.current) return;
+      const message = cause instanceof Error ? cause.message : "Could not refresh project.";
+      if (reason === "poll") setOperationPollError(message);
+      if (loadedId.current !== id || (cause instanceof ApiError && [401, 403, 404].includes(cause.status))) {
+        setError(message);
+      }
+    }
+  }, [id]);
   React.useEffect(() => {
-    let cancelled = false;
+    loadedId.current = null;
     setError("");
-    api.getProject(id).then((data) => { if (!cancelled) setProject(data); })
-      .catch((e: Error) => { if (!cancelled) setError(e.message); });
-    return () => { cancelled = true; };
-  }, [id, tab]);
+    void refreshProject("open");
+    return invalidateReads;
+  }, [refreshProject, tab, invalidateReads]);
 
-  useLiveEvents(`/projects/${id}`, () => {
-    void api.getProject(id).then(setProject).catch(() => {});
-  });
+  useLiveEvents(`/projects/${id}`, () => { void refreshProject("live"); });
 
   React.useEffect(() => {
     if (!notificationSection) return;
@@ -73,6 +97,24 @@ export function ProjectScreen({ section }: { section?: ProjectSection }) {
     .some(operation => ["queued", "running"].includes(operation?.status ?? ""));
 
   React.useEffect(() => {
+    if (!busy) {
+      setOperationPollError("");
+      return;
+    }
+    let inFlight = false;
+    const interval = window.setInterval(async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        await refreshProject("poll");
+      } finally {
+        inFlight = false;
+      }
+    }, 2500);
+    return () => window.clearInterval(interval);
+  }, [busy, refreshProject]);
+
+  React.useEffect(() => {
     setSettingsDirty(false);
   }, [id, tab]);
 
@@ -81,8 +123,16 @@ export function ProjectScreen({ section }: { section?: ProjectSection }) {
     setDetails({ name: project.name, client_name: project.client_name, status: project.status, currency: project.currency });
   }, [tab, project, settingsDirty]);
 
-  if (error) return <Card className="mx-auto mt-8 max-w-xl p-6"><p role="alert">{error}</p><Link href="/dashboard" className="mt-3 inline-block text-accent">Back to projects</Link></Card>;
-  if (!project || project.id !== id) return <div className="p-6"><Skeleton className="h-24 w-full" /></div>;
+  if (error) return (
+    <Card className="mx-auto mt-8 max-w-xl space-y-4 p-6">
+      <p role="alert">{error}</p>
+      <div className="flex items-center gap-4">
+        <Button variant="secondary" onClick={() => void refreshProject("open")}>Retry loading project</Button>
+        <Link href="/dashboard" className="text-accent">Back to projects</Link>
+      </div>
+    </Card>
+  );
+  if (!project || project.id !== id) return <div className="br-loader-view"><BrandLoader label="Loading project…" /></div>;
   const currencyChanged = details.currency !== project.currency;
   const moneyExists = project.budget_paise !== null || project.pricing.some((row) => row.price_paise !== 0)
     || project.scope_changes.some((row) => row.price_impact_paise || row.applied_cost_delta);
@@ -96,7 +146,10 @@ export function ProjectScreen({ section }: { section?: ProjectSection }) {
   return (
     <div className="page-enter mx-auto w-full max-w-[1360px] px-4 pb-12 pt-6 sm:px-7 lg:px-10">
       <h1 className="sr-only">{projectSections.find(({ id }) => id === tab)?.label}</h1>
-      {busy && <p role="status" className="mb-4 rounded-xl border border-line bg-white p-3 text-sm text-info">{project.operation?.message || "Working on the project…"}</p>}
+      {busy && <p role="status" className="mb-4 rounded-xl border border-line bg-white p-3 text-sm text-info">
+        {project.operation?.message || "Working on the project…"}
+        {operationPollError && <span className="block text-muted">Status refresh failed: {operationPollError}. Retrying…</span>}
+      </p>}
       {project.operation?.status === "failed" && project.operation.kind !== "generate_plan" && <div role="alert" className="mb-4 rounded-xl border border-line bg-white p-3 text-sm text-danger">
         <p>{project.operation.error}</p>
         {project.operation.id && <Button variant="secondary" className="mt-2" disabled={saving} onClick={async () => {

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import * as React from "react";
-import { ClientAnswerHistory, ClientBrief, ClientOverview, ClientQuestions, ConnectionSettings } from "@/components/collaboration/client-sections";
+import { BrandLoader } from "@/components/brand-loader";
+import { ClientAnswerHistory, ClientBrief, ClientBriefHistory, ClientOverview, ClientQuestions, ConnectionSettings } from "@/components/collaboration/client-sections";
 import { ClientProgress } from "@/components/collaboration/progress";
 import { GroupWorkspace } from "@/components/collaboration/group";
 import { ReviewPage } from "@/components/collaboration/review-pages";
@@ -17,7 +18,7 @@ export default function ClientProjectPage() {
   const project = resource.data;
   const tab = section[0] ?? "";
   const notificationSection = tab === "questions" ? "questions"
-    : tab === "brief" ? "brief"
+    : tab === "brief" ? (section.length === 1 ? "brief" : section.length === 2 && section[1] === "history" ? "brief_history" : null)
       : tab === "progress" ? "planner_progress" : null;
   const projectLoaded = Boolean(project);
   const [readError, setReadError] = React.useState("");
@@ -28,9 +29,11 @@ export default function ClientProjectPage() {
       section: notificationSection,
     }).catch(error => setReadError(error instanceof Error ? error.message : "Unread status could not be updated."));
   }, [api, notificationSection, projectLoaded]);
-  if (!project) return <main id="main"><Panel title="Client project" back="/clients"><Feedback busy={!resource.error} error={resource.error} />
-    {resource.error && <Link className="br-solid-link mt-3" target="_blank" rel="noopener" href={`/clients/connect?reconnect=${id}`}>Reconnect project</Link>}
-  </Panel></main>;
+  if (!project) return <main id="main">{resource.error
+    ? <Panel title="Client project" back="/clients"><Feedback error={resource.error} />
+        <Link className="br-solid-link mt-3" target="_blank" rel="noopener" href={`/clients/connect?reconnect=${id}`}>Reconnect project</Link>
+      </Panel>
+    : <div className="br-loader-view"><BrandLoader label="Loading project…" /></div>}</main>;
   return <main id="main" className="page-enter br-client-project-main mx-auto w-full min-w-0 max-w-[1360px] px-4 pb-12 pt-6 sm:px-7 lg:mx-0 lg:max-w-none lg:px-0 lg:pb-0 lg:pt-0">
     <Feedback error={resource.error || readError} />
     {!tab && <ClientOverview project={project} root={root} />}
@@ -38,7 +41,11 @@ export default function ClientProjectPage() {
       <ClientAnswerHistory api={api} root={root} questionId={section[2]} />}
     {tab === "questions" && !section[1] && project.permissions.includes("answer") &&
       <ClientQuestions project={project} api={api} root={root} refreshProject={resource.load} />}
-    {tab === "brief" && project.permissions.includes("brief") && <ClientBrief project={project} api={api} refresh={resource.load} />}
+    {tab === "brief" && project.permissions.includes("brief") && (
+      section.length === 1 ? <ClientBrief project={project} api={api} root={root} refresh={resource.load} />
+        : section.length === 2 && section[1] === "history" ? <ClientBriefHistory project={project} api={api} root={root} />
+          : <Panel title="Section unavailable" back={root} />
+    )}
     {tab === "progress" && (project.permissions.includes("progress") || project.permissions.includes("tasks")) && <ClientProgress project={project} />}
     {tab === "settings" && <ConnectionSettings key={id + String(section[1])} project={project} id={id} remove={section[1] === "remove"} />}
     {tab === "group" && (section[1] === "reviews" && section[2]

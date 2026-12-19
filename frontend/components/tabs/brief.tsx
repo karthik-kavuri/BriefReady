@@ -2,18 +2,23 @@
 
 import Link from "next/link";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
   Check,
   CheckCircle2,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   History,
+  LoaderCircle,
   Pencil,
   RotateCcw,
   Send,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { JSONContent } from "@tiptap/react";
 import { RichDocument } from "@/components/rich-document";
@@ -22,6 +27,7 @@ import { briefEditorDocument, briefText, parseBriefText, richDocumentText } from
 import { api, ApiError } from "@/lib/api";
 import type { BriefSections, EvidenceSuggestion, Project } from "@/lib/types";
 import { cn, dateLabel } from "@/lib/utils";
+import { BrandLoader } from "@/components/brand-loader";
 import { Badge, Button, Card, Input, SectionLabel, Textarea } from "@/components/ui/primitives";
 import { Alert } from "@/components/bits";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -31,7 +37,7 @@ import { EvidenceSuggestions, suggestionLabels } from "@/components/evidence-sug
 
 const BriefEditor = dynamic(
   () => import("@/components/brief-editor").then((m) => m.BriefEditor),
-  { ssr: false, loading: () => <p className="p-6 text-sm text-muted">Opening document editor…</p> },
+  { ssr: false, loading: () => <BrandLoader inline label="Opening document editor…" /> },
 );
 
 const COPY_SECTIONS: { key: keyof BriefSections; label: string }[] = [
@@ -53,6 +59,7 @@ interface SharedHistoryItem {
   document?: JSONContent | null;
   required: number;
   current: boolean;
+  shared: boolean;
   approvals: { id?: string; actor_id?: string; name: string; date: string }[];
 }
 
@@ -102,11 +109,17 @@ export function BriefTab({ project, onChange, section }: {
   const [saveState, setSaveState] = React.useState<SaveState>({ kind: "idle", text: "" });
   const [sharing, setSharing] = React.useState(false);
   const [restorePending, setRestorePending] = React.useState<SharedHistoryItem | null>(null);
+  const [deletePending, setDeletePending] = React.useState<SharedHistoryItem | null>(null);
+  const [revisionBusy, setRevisionBusy] = React.useState<{ id: string; action: "share" | "delete" } | null>(null);
+  const [revisionError, setRevisionError] = React.useState("");
+  const [revisionNotice, setRevisionNotice] = React.useState("");
   const [approvalSearch, setApprovalSearch] = React.useState("");
   const [approvalFilter, setApprovalFilter] = React.useState("all");
   const [downloading, setDownloading] = React.useState(false);
   const [documentEditing, setDocumentEditing] = React.useState(false);
   const [documentSuggestOpen, setDocumentSuggestOpen] = React.useState(false);
+  const [previewSuggested, setPreviewSuggested] = React.useState(false);
+  const [acknowledgedRebuildId, setAcknowledgedRebuildId] = React.useState<string | null>(null);
   const [editorKey, setEditorKey] = React.useState(0);
   const [suggestedDocument, setSuggestedDocument] = React.useState<JSONContent>();
   const [helperQuestion, setHelperQuestion] = React.useState("");
@@ -146,6 +159,70 @@ export function BriefTab({ project, onChange, section }: {
     setSaveState({ kind: "error", text: detail });
     push({ title: fallback, description: detail, tone: "error" });
   }, [push, reloadOwner]);
+
+  const reportRevisionError = React.useCallback(async (error: unknown, fallback: string) => {
+    if (error instanceof ApiError && [404, 409].includes(error.status)) {
+      setRevisionError("This revision changed in another session. Reloading Brief History.");
+      await reloadOwner();
+      return;
+    }
+    const detail = error instanceof Error ? error.message : fallback;
+    setRevisionError(detail);
+    push({ title: fallback, description: detail, tone: "error" });
+  }, [push, reloadOwner]);
+
+  const toggleRevisionSharing = async (row: SharedHistoryItem) => {
+    setRevisionBusy({ id: row.id, action: "share" });
+    setRevisionError("");
+    setRevisionNotice("");
+    try {
+      await api.setBriefRevisionSharing(project.id, row.id, !row.shared);
+      await reloadOwner();
+      const label = row.number ?? row.revision.slice(0, 12);
+      if (row.shared) {
+        setRevisionNotice(`Revision ${label} is no longer shared with clients.`);
+        push({
+          title: "Revision hidden from clients",
+          description: "Clients now see the newest remaining shared revision, or no brief if none remain shared.",
+          tone: "success",
+        });
+      } else {
+        setRevisionNotice(`Revision ${label} is now shared with clients.`);
+        push({
+          title: "Revision shared with clients",
+          description: "Clients can open this revision in Brief History. The newest shared revision is always current.",
+          tone: "success",
+        });
+      }
+    } catch (error) {
+      await reportRevisionError(error, "Could not change revision sharing");
+    } finally {
+      setRevisionBusy(null);
+    }
+  };
+
+  const deleteRevision = async (row: SharedHistoryItem) => {
+    setRevisionBusy({ id: row.id, action: "delete" });
+    setRevisionError("");
+    setRevisionNotice("");
+    try {
+      await api.deleteBriefRevision(project.id, row.id);
+      setDeletePending(null);
+      await reloadOwner();
+      const label = row.number ?? row.revision.slice(0, 12);
+      setRevisionNotice(`Revision ${label} was deleted from Brief History.`);
+      push({
+        title: "Revision deleted",
+        description: `Revision ${label} is no longer available to clients. Other revisions and approvals are unchanged.`,
+        tone: "success",
+      });
+    } catch (error) {
+      setDeletePending(null);
+      await reportRevisionError(error, "Could not delete revision");
+    } finally {
+      setRevisionBusy(null);
+    }
+  };
 
   const askBriefHelper = async () => {
     const question = helperQuestion.trim();
@@ -297,6 +374,43 @@ export function BriefTab({ project, onChange, section }: {
   const historyItems = history.items;
   const pendingBudget = project.conflicts.find(conflict => conflict.field === "budget" && conflict.status === "open");
   const revisionLabel = shared?.number ? `Revision ${shared.number}` : shared?.revision ? `Revision ${shared.revision.slice(0, 12)}` : "";
+  const rebuilding = project.operation?.kind === "refresh_brief"
+    && ["queued", "running"].includes(project.operation.status);
+  const completedRebuildId = project.operation?.kind === "refresh_brief"
+    && project.operation.status === "done"
+    && sections.suggested_document?.rich_document
+    ? project.operation.id ?? null
+    : null;
+  const showRebuildSuccess = Boolean(completedRebuildId && acknowledgedRebuildId !== completedRebuildId);
+
+  React.useEffect(() => {
+    if (!completedRebuildId) return;
+    try {
+      if (window.localStorage.getItem(`briefready:rebuild-ack:${project.id}`) === completedRebuildId) {
+        setAcknowledgedRebuildId(completedRebuildId);
+      }
+    } catch (error) {
+      push({
+        title: "Success screen may return after refresh",
+        description: error instanceof Error ? error.message : "This browser could not save the acknowledgement.",
+        tone: "error",
+      });
+    }
+  }, [completedRebuildId, project.id, push]);
+
+  const acknowledgeRebuild = () => {
+    if (!completedRebuildId) return;
+    try {
+      window.localStorage.setItem(`briefready:rebuild-ack:${project.id}`, completedRebuildId);
+    } catch (error) {
+      push({
+        title: "Success screen may return after refresh",
+        description: error instanceof Error ? error.message : "This browser could not save the acknowledgement.",
+        tone: "error",
+      });
+    }
+    setAcknowledgedRebuildId(completedRebuildId);
+  };
 
   return (
     <div className="studio-brief">
@@ -314,7 +428,33 @@ export function BriefTab({ project, onChange, section }: {
           </Link>
         ))}
       </nav>
-      <div hidden={section !== "main"}>
+      <div hidden={section !== "main"} className="studio-brief-main-view" aria-busy={rebuilding}>
+      {(rebuilding || showRebuildSuccess) && typeof document !== "undefined" && createPortal(<div
+        className="studio-brief-generation-overlay"
+        role={showRebuildSuccess ? "dialog" : "status"}
+        aria-modal={showRebuildSuccess || undefined}
+        aria-labelledby="brief-rebuild-overlay-title"
+        aria-live={rebuilding ? "polite" : undefined}
+      >
+        <div className="studio-brief-generation-card">
+          {rebuilding ? (
+            <>
+              <LoaderCircle className="studio-brief-generation-spinner" size={30} aria-hidden="true" />
+              <h2 id="brief-rebuild-overlay-title">Generating your updated brief</h2>
+              <p>{project.operation?.message || "Reviewing the latest project facts and rebuilding the draft."}</p>
+              <small>Your current draft is safe. Progress is saved, so you can refresh this page while it runs.</small>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="studio-brief-generation-success" size={32} aria-hidden="true" />
+              <h2 id="brief-rebuild-overlay-title">New draft generated successfully</h2>
+              <p>Your updated draft is ready. Choose whether to use it or keep your previous brief.</p>
+              <Button autoFocus onClick={acknowledgeRebuild}>Okay</Button>
+            </>
+          )}
+        </div>
+      </div>, document.body)}
+      <div aria-hidden={rebuilding || showRebuildSuccess || undefined} inert={rebuilding || showRebuildSuccess}>
       {!brief ? <EmptyState icon={FileText} title="No brief yet"
         description="Analyse the client request to create a draft brief." /> :
       <div className="workspace-columns studio-brief-layout grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -350,7 +490,7 @@ export function BriefTab({ project, onChange, section }: {
           </Link>
         </Alert>}
 
-        {brief.stale ? (
+        {brief.stale && !sections.suggested_document ? (
           <Alert tone="warn">
             {edited.length
               ? "Project evidence changed. Rebuild a suggested draft to review it alongside your edits."
@@ -361,17 +501,16 @@ export function BriefTab({ project, onChange, section }: {
                 variant="secondary"
                 onClick={async () => {
                   setSaving(true);
-                  setSaveState({ kind: "saving", text: "Rebuilding…" });
                   try {
-                    await api.refreshBrief(project.id);
-                    await reloadOwner();
-                    setSaveState({ kind: "saved", text: "Rebuilt from current project facts." });
+                    onChange(await api.refreshBrief(project.id));
                   } catch (error) {
                     await reportSaveError(error, "Could not rebuild brief");
                   } finally { setSaving(false); }
                 }}
+                disabled={saving || rebuilding || Boolean(project.operation && ["queued", "running"].includes(project.operation.status))}
+                loading={saving}
               >
-                <RotateCcw className="h-3.5 w-3.5" /> Rebuild draft
+                <RotateCcw className="h-3.5 w-3.5" /> {rebuilding ? "Generating draft…" : "Rebuild draft"}
               </Button>
             </div>
           </Alert>
@@ -379,22 +518,33 @@ export function BriefTab({ project, onChange, section }: {
 
         {sections.suggested_document ? (
           <Alert tone="warn">
-            Updated project facts are ready to review alongside your edited brief.
+            A new draft is ready. Review it before choosing which version to keep.
             <div className="mt-2 flex flex-wrap gap-2">
+              {sections.suggested_document.rich_document && <Button size="sm" variant="secondary"
+                aria-expanded={previewSuggested} onClick={() => setPreviewSuggested(value => !value)}>
+                {previewSuggested ? "Hide replacement preview" : "Preview replacement"}
+              </Button>}
               {(["accept", "reject"] as const).map((decision) => (
                 <Button key={decision} size="sm" onClick={async () => {
                   try {
                     await api.decideBriefSuggestion(project.id, decision);
                     await reloadOwner();
+                    setPreviewSuggested(false);
                     setSaveState({ kind: "saved", text: decision === "accept" ? "Suggestion applied as a new revision." : "Suggestion rejected; your draft is preserved." });
                   } catch (error) {
                     await reportSaveError(error, "Could not update suggestion");
                   }
-                }}>{decision === "accept" ? "Accept replacement" : "Keep my draft"}</Button>
+                }}>{decision === "accept" ? "Accept new draft" : "Keep previous draft"}</Button>
               ))}
             </div>
           </Alert>
         ) : null}
+        {previewSuggested && sections.suggested_document?.rich_document && (
+          <Card className="max-h-[70vh] overflow-y-auto p-4 sm:p-6">
+            <SectionLabel>Generated replacement preview · not applied</SectionLabel>
+            <div className="mt-3"><RichDocument document={sections.suggested_document.rich_document} /></div>
+          </Card>
+        )}
 
         <Card className="document-page overflow-hidden">
           <div ref={documentHeading} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
@@ -594,6 +744,7 @@ export function BriefTab({ project, onChange, section }: {
       </aside>
       </div>}
       </div>
+      </div>
 
       {section === "approvals" && <section className="studio-brief-panel" aria-labelledby="studio-approvals-title">
         <Card className="studio-approval-card studio-brief-review-card">
@@ -609,7 +760,7 @@ export function BriefTab({ project, onChange, section }: {
           {sharedResource.error && <Alert tone="danger" className="mt-3">
             {sharedResource.error} <Button size="sm" onClick={() => void sharedResource.load()}>Retry</Button>
           </Alert>}
-          {!sharedResource.data && !sharedResource.error ? <p role="status" className="mt-3 text-sm text-muted">Loading client approvals…</p> : null}
+          {!sharedResource.data && !sharedResource.error ? <BrandLoader inline label="Loading client approvals…" className="mt-3" /> : null}
           {sharedResource.data && !shared ? (
             <p className="mt-2 text-xs leading-relaxed text-muted">
               {isShared ? "No shared revision has been created yet." : "Enable sharing to collect per-client approvals on the saved brief."}
@@ -690,51 +841,75 @@ export function BriefTab({ project, onChange, section }: {
             <History className="h-4 w-4 text-faint" />
             <h2 id="studio-history-title">Brief History</h2>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted">Every shared revision is immutable. Load an older revision into the editor to publish it as a new revision; older approvals stay attached to their original revision.</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Every saved revision is immutable. Clients see the newest shared revision as current and can open shared
+            revisions in their Brief History. Load an older revision into the editor to publish it as a new revision;
+            older approvals stay attached to their original revision.
+          </p>
           {history.error && <Alert tone="danger" className="mt-3">
             {history.error} <Button size="sm" onClick={() => void (history.items.length ? history.loadMore() : history.load())}>Retry</Button>
           </Alert>}
-          {history.loading ? <p role="status" className="mt-3 text-sm text-muted">Loading brief history…</p> : null}
-          {!history.loading && !history.error && !historyItems.length ? <p className="mt-3 text-sm text-muted">No shared revisions yet.</p> : null}
+          {revisionError ? <Alert tone="danger" className="mt-3">{revisionError}</Alert> : null}
+          {revisionNotice ? <p role="status" className="mt-2 text-xs text-accent">{revisionNotice}</p> : null}
+          {history.loading ? <BrandLoader inline label="Loading brief history…" className="mt-3" /> : null}
+          {!history.loading && !history.error && !historyItems.length ? <p className="mt-3 text-sm text-muted">No revisions yet. Save a brief while sharing is enabled to create the first revision.</p> : null}
           {historyItems.length > 0 && (
             <>
               <p className="mt-2 text-xs text-muted">Showing {historyItems.length} of {history.total} revisions</p>
               <div className="studio-history-list">
-                {historyItems.map((row) => (
-                  <details key={row.id} className="studio-history-row">
-                    <summary className="studio-history-summary">
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        Revision {row.number ?? row.revision.slice(0, 12)}
-                        {row.current ? <Badge tone="accent">Current</Badge> : null}
-                        <span className="text-xs font-normal text-muted">{dateLabel(row.created_at)} · {row.approvals.length}/{row.required} approvals</span>
-                      </span>
-                    </summary>
-                    <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-line p-3">
-                      {row.document ? <RichDocument document={row.document} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{row.body}</p>}
-                    </div>
-                    {row.approvals.length ? (
-                      <div className="mt-2 max-h-24 space-y-1 overflow-y-auto">
-                        {row.approvals.map((approval) => (
-                          <p key={`${approval.id ?? approval.name}-${approval.date}`} className="text-xs text-muted">
-                            {approval.name} — Approved · {dateLabel(approval.date)}
-                          </p>
-                        ))}
+                {historyItems.map((row) => {
+                  const actionBusy = revisionBusy !== null;
+                  const rowShareBusy = revisionBusy?.id === row.id && revisionBusy.action === "share";
+                  const rowDeleteBusy = revisionBusy?.id === row.id && revisionBusy.action === "delete";
+                  const label = row.number ?? row.revision.slice(0, 12);
+                  return (
+                    <details key={row.id} className="studio-history-row">
+                      <summary className="studio-history-summary">
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          Revision {label}
+                          {row.current ? <Badge tone="accent">Current</Badge>
+                            : row.shared ? <Badge tone="info">Shared</Badge> : <Badge>Not shared</Badge>}
+                          <span className="text-xs font-normal text-muted">{dateLabel(row.created_at)} · {row.approvals.length}/{row.required} approvals</span>
+                        </span>
+                      </summary>
+                      <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-line p-3">
+                        {row.document ? <RichDocument document={row.document} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{row.body}</p>}
                       </div>
-                    ) : <p className="mt-2 text-xs text-muted">No approvals recorded for this revision.</p>}
-                    {!row.current && brief && <div className="mt-3 border-t border-line pt-3">
-                      <Button size="sm" variant="secondary" disabled={saving}
-                        onClick={() => {
-                          if (documentEditing && editorDraft.current) setRestorePending(row);
-                          else loadSharedRevision(row);
-                        }}>Use this revision</Button>
-                    </div>}
-                    <div className="mt-2">
-                      <Button size="sm" variant="ghost" loading={downloading} onClick={() => void downloadPdf(row.document ? richDocumentText(row.document) : row.body)}>
-                        <Download className="h-3 w-3" /> Download PDF
-                      </Button>
-                    </div>
-                  </details>
-                ))}
+                      {row.approvals.length ? (
+                        <div className="mt-2 max-h-24 space-y-1 overflow-y-auto">
+                          {row.approvals.map((approval) => (
+                            <p key={`${approval.id ?? approval.name}-${approval.date}`} className="text-xs text-muted">
+                              {approval.name} — Approved · {dateLabel(approval.date)}
+                            </p>
+                          ))}
+                        </div>
+                      ) : <p className="mt-2 text-xs text-muted">No approvals recorded for this revision.</p>}
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                        {!row.current && brief && <Button size="sm" variant="secondary" disabled={saving || actionBusy}
+                          onClick={() => {
+                            if (documentEditing && editorDraft.current) setRestorePending(row);
+                            else loadSharedRevision(row);
+                          }}>Use this revision</Button>}
+                        <Button size="sm" variant="ghost" loading={downloading} onClick={() => void downloadPdf(row.document ? richDocumentText(row.document) : row.body)}>
+                          <Download className="h-3 w-3" /> Download PDF
+                        </Button>
+                        <Button size="sm" variant={row.shared ? "outline" : "secondary"} loading={rowShareBusy}
+                          disabled={saving || (actionBusy && !rowShareBusy)}
+                          aria-label={`${row.shared ? "Hide" : "Share"} revision ${label} ${row.shared ? "from" : "with"} clients`}
+                          onClick={() => void toggleRevisionSharing(row)}>
+                          {row.shared ? <><EyeOff className="h-3 w-3" aria-hidden="true" /> Hide from clients</>
+                            : <><Eye className="h-3 w-3" aria-hidden="true" /> Share with clients</>}
+                        </Button>
+                        <Button size="sm" variant="danger" loading={rowDeleteBusy}
+                          disabled={saving || (actionBusy && !rowDeleteBusy)}
+                          aria-label={`Delete revision ${label}`}
+                          onClick={() => { setRevisionError(""); setRevisionNotice(""); setDeletePending(row); }}>
+                          <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete revision
+                        </Button>
+                      </div>
+                    </details>
+                  );
+                })}
               </div>
               {history.hasMore ? (
                 <Button className="mt-3 w-full" size="sm" variant="secondary" loading={history.loadingMore} onClick={() => void history.loadMore()}>
@@ -751,6 +926,19 @@ export function BriefTab({ project, onChange, section }: {
           <div className="studio-brief-actions">
             <Button variant="secondary" onClick={() => setRestorePending(null)}>Keep editing</Button>
             <Button variant="primary" onClick={() => { if (restorePending) loadSharedRevision(restorePending); }}>Load revision</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={deletePending !== null} onOpenChange={open => { if (!open && revisionBusy?.action !== "delete") setDeletePending(null); }}>
+        <DialogContent title={`Delete revision ${deletePending ? deletePending.number ?? deletePending.revision.slice(0, 12) : ""}?`}
+          description="This removes the revision from Brief History for you and authorized clients. The document content stays in your saved brief, and other revisions and approvals are unchanged.">
+          {deletePending?.current ? <p className="mb-3 rounded-lg border border-warn/25 bg-warn/10 p-3 text-xs leading-relaxed text-warn">
+            This is the currently shared revision. Clients will fall back to the newest remaining shared revision, or see no shared brief until another revision is saved or shared.
+          </p> : null}
+          <div className="studio-brief-actions">
+            <Button variant="secondary" disabled={revisionBusy?.action === "delete"} onClick={() => setDeletePending(null)}>Cancel</Button>
+            <Button variant="danger" loading={revisionBusy?.action === "delete"} disabled={!deletePending}
+              onClick={() => { if (deletePending) void deleteRevision(deletePending); }}>Delete revision</Button>
           </div>
         </DialogContent>
       </Dialog>

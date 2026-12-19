@@ -1,3 +1,5 @@
+import type { JSONContent } from "@tiptap/react";
+
 export type Category = "confirmed" | "unclear" | "missing" | "excluded";
 
 export interface Requirement {
@@ -151,7 +153,8 @@ export interface GeneratedBriefDocument {
 
 export interface BriefSections {
   generated_document?: GeneratedBriefDocument;
-  suggested_document?: BriefSections;
+  suggested_document?: BriefSections & { rich_document?: JSONContent };
+  rich_document?: JSONContent;
   title?: string;
   client?: string;
   overview?: string;

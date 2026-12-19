@@ -3,7 +3,8 @@
 import Link from "next/link";
 import React from "react";
 import { Briefcase, Plus } from "lucide-react";
-import { Button, Card, Skeleton } from "@/components/ui/primitives";
+import { BrandLoader } from "@/components/brand-loader";
+import { Button, Card } from "@/components/ui/primitives";
 import { ProjectSummaryCard } from "@/components/project-summary-card";
 import { EmptyState, SearchField } from "@/components/bits";
 import { Feedback, useResource } from "@/components/collaboration/shared";
@@ -63,7 +64,7 @@ export default function ClientProjects() {
 
       <Feedback error={resource.error} busy={!resource.data && !resource.error} />
       {resource.error && <Card className="homepage-table-empty"><Button variant="secondary" onClick={() => void resource.load()}>Retry</Button></Card>}
-      {!resource.data && !resource.error && <Skeleton className="h-52 w-full" />}
+      {!resource.data && !resource.error && <div className="br-loader-panel"><BrandLoader label="Loading projects…" /></div>}
       {resource.data && projects.length > 0 && <div className="studio-project-grid">
         {projects.map(row => <ProjectSummaryCard key={row.id}
           href={row.status === "reconnect" ? `/clients/connect?reconnect=${row.id}` : `/clients/${row.id}`}

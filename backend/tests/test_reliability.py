@@ -18,6 +18,39 @@ def test_semantic_write_rejects_newer_authority(client, project):
     assert client.get('/api/projects/'+pid).json()['name'] == 'Newer owner edit'
 
 
+def test_brief_rebuild_is_queued_and_survives_project_reload(client, project, monkeypatch):
+    import json
+    from app.models import BriefVersion
+    from app.services import jobs, workspace
+
+    pid = project["id"]
+    started = []
+    monkeypatch.setattr(jobs, "_start_worker", started.append)
+    with SessionLocal() as db:
+        draft = workspace.working_brief(db, db.get(Project, pid))
+        draft.stale = False
+        db.commit()
+        draft_id = draft.id
+
+    response = client.post(f"/api/projects/{pid}/brief/refresh")
+    assert response.status_code == 202, response.text
+    operation = response.json()["operation"]
+    assert operation["kind"] == "refresh_brief"
+    assert operation["status"] == "queued"
+    assert started == [operation["id"]]
+
+    with SessionLocal() as db:
+        job = db.get(AnalysisJob, operation["id"])
+        draft = db.get(BriefVersion, draft_id)
+        assert json.loads(job.payload_json)["force"] is True
+        assert draft.stale is True
+    assert client.get(f"/api/projects/{pid}").json()["operation"]["id"] == operation["id"]
+    # The stubbed worker never consumes this job. Keep startup recovery tests isolated.
+    with SessionLocal() as db:
+        db.delete(db.get(AnalysisJob, operation["id"]))
+        db.commit()
+
+
 def test_cancelled_semantic_worker_cannot_apply_late_result(client, project):
     from app.services.semantic_writes import prepare, StaleEvidence
     pid = project['id']
@@ -282,3 +315,28 @@ def test_reply_write_survives_concurrent_plan_refresh(client, project):
             })
             planner.commit()
         reply.info["semantic_write_guard"](reply)
+
+
+def test_concurrent_pool_diagnostics_keep_connections_usable(tmp_path, monkeypatch, caplog):
+    import logging
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app import db
+
+    monkeypatch.setattr(db.settings, "database_url", f"sqlite:///{tmp_path / 'pool.db'}")
+    caplog.set_level(logging.DEBUG, logger=db.log.name)
+    engine = db._make_engine()
+    barrier = Barrier(10)
+
+    def query(_):
+        with engine.connect() as connection:
+            barrier.wait(timeout=10)
+            return connection.exec_driver_sql("SELECT 1").scalar_one()
+
+    try:
+        with ThreadPoolExecutor(max_workers=10) as workers:
+            assert list(workers.map(query, range(20))) == [1] * 20
+        assert engine.pool.checkedout() == 0
+        assert "DBPOOL outstanding=10" in caplog.text
+    finally:
+        engine.dispose()

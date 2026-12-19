@@ -16,6 +16,41 @@ class Base(DeclarativeBase):
     pass
 
 
+def _install_pool_diagnostics(engine):
+    import threading
+    import traceback
+
+    held = {}
+    lock = threading.Lock()
+    high_water = 0
+
+    @event.listens_for(engine, "checkout")
+    def checkout(_connection, record, _proxy):
+        nonlocal high_water
+        frames = [
+            f"{frame.filename.split('/backend/')[-1]}:{frame.lineno}:{frame.name}"
+            for frame in reversed(traceback.extract_stack()[:-1])
+            if "/backend/app/" in frame.filename
+        ]
+        with lock:
+            held[id(record)] = (threading.current_thread().name, frames[:14])
+            if len(held) < 8 or len(held) <= high_water:
+                return
+            high_water = len(held)
+            snapshot = tuple(held.values())
+        log.debug("DBPOOL outstanding=%d", len(snapshot))
+        for thread, stack in snapshot:
+            log.debug("DBPOOL HELD thread=%s frames=%s", thread, stack)
+
+    @event.listens_for(engine, "checkin")
+    def checkin(_connection, record):
+        nonlocal high_water
+        with lock:
+            held.pop(id(record), None)
+            if len(held) < 8:
+                high_water = 0
+
+
 def _make_engine():
     url = settings.database_url
     connect_args = {}
@@ -28,6 +63,9 @@ def _make_engine():
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
     from app.services.runtime_metrics import install
     install(engine)
+
+    if log.isEnabledFor(logging.DEBUG):
+        _install_pool_diagnostics(engine)
 
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")

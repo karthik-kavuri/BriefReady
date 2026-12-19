@@ -184,7 +184,8 @@ def connection_data(connection, member, project, db):
         )
     if actor.can("brief"):
         result["shared_brief"] = bool(project.brief_shared and db.scalar(select(SharedBrief.id).where(
-            SharedBrief.project_id == project.id).limit(1)))
+            SharedBrief.project_id == project.id, SharedBrief.shared.is_(True),
+            SharedBrief.deleted_at.is_(None)).limit(1)))
     if actor.can("activity"):
         result["latest_activity"] = db.scalar(select(ProjectActivity.description).where(
             ProjectActivity.project_id == project.id,

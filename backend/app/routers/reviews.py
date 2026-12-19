@@ -89,8 +89,8 @@ def project_revision(project):
 
 
 def shared_brief(db, project):
-    return db.scalar(select(SharedBrief).where(SharedBrief.project_id == project.id)
-                     .order_by(SharedBrief.number.desc(), SharedBrief.created_at.desc(), SharedBrief.id.desc()).limit(1))
+    from app.services import live_brief
+    return live_brief.latest_shared(db, project.id)
 
 
 def public_review(row):
@@ -427,8 +427,12 @@ def published_history(
     from app.services import live_brief
     if project.brief_shared:
         live_brief.ensure_current(db, project, actor)
-    current = live_brief.current_revision(db, project)
-    query = select(SharedBrief).where(SharedBrief.project_id == project.id)
+    latest = live_brief.latest_shared(db, project.id)
+    current = latest.revision if latest else ""
+    query = select(SharedBrief).where(
+        SharedBrief.project_id == project.id, SharedBrief.deleted_at.is_(None))
+    if not actor.owner:
+        query = query.where(SharedBrief.shared.is_(True))
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     shared = db.scalars(query.order_by(
         SharedBrief.number.desc(), SharedBrief.created_at.desc(), SharedBrief.id.desc()
@@ -441,6 +445,63 @@ def published_history(
         "offset": offset,
         "has_more": has_more,
     }
+
+
+class BriefRevisionSharing(BaseModel):
+    shared: bool
+
+
+@router.patch("/brief/history/{brief_id}")
+def update_published_revision(
+    brief_id: str,
+    body: BriefRevisionSharing,
+    ctx=Depends(context),
+    db: Session = Depends(get_db),
+):
+    project, actor, _ = ctx
+    require_owner(actor)
+    project = c.write_lock(db, project.id)
+    row = db.get(SharedBrief, brief_id)
+    if not row or row.project_id != project.id or row.deleted_at is not None:
+        raise HTTPException(404, "Brief revision not found.")
+    if row.shared != body.shared:
+        row.shared = body.shared
+        label = row.number or row.revision[:12]
+        c.record(
+            db, project, actor,
+            "brief_revision_shared" if body.shared else "brief_revision_unshared",
+            f"{'Shared' if body.shared else 'Hid'} brief revision {label} {'with' if body.shared else 'from'} clients.",
+            entity=row.id, permission="brief",
+            details={"revision": row.revision, "number": row.number, "shared": body.shared},
+        )
+        db.commit()
+    from app.services import live_brief
+    latest = live_brief.latest_shared(db, project.id)
+    return {"item": live_brief.history_item(db, project, row, latest.revision if latest else "")}
+
+
+@router.delete("/brief/history/{brief_id}")
+def delete_published_revision(
+    brief_id: str,
+    ctx=Depends(context),
+    db: Session = Depends(get_db),
+):
+    project, actor, _ = ctx
+    require_owner(actor)
+    project = c.write_lock(db, project.id)
+    row = db.get(SharedBrief, brief_id)
+    if not row or row.project_id != project.id or row.deleted_at is not None:
+        raise HTTPException(404, "Brief revision not found.")
+    row.deleted_at = utcnow()
+    label = row.number or row.revision[:12]
+    c.record(
+        db, project, actor, "brief_revision_deleted",
+        f"Deleted brief revision {label} from history.",
+        entity=row.id, permission="brief",
+        details={"revision": row.revision, "number": row.number},
+    )
+    db.commit()
+    return {"id": row.id, "deleted": True}
 
 
 @router.get("/brief/draft")
@@ -474,6 +535,8 @@ def publish(body: Publish, ctx=Depends(context), db: Session = Depends(get_db)):
     row = live_brief.sync_shared_revision(db, project, actor=actor)
     if not row:
         raise HTTPException(422, "The saved brief is empty.")
+    if not row.shared:
+        row.shared = True
     db.commit()
     return {"id": row.id}
 
@@ -796,12 +859,15 @@ def analyze(body: Selected, request: Request, ctx=Depends(context), db: Session 
 
 @router.get("/suggestions")
 def suggestions(request: Request, question_id: str | None = Query(default=None, max_length=64),
+                targets: list[str] | None = Query(default=None, max_length=8),
                 ctx=Depends(context), db: Session = Depends(get_db)):
     project, actor, connection = ctx
     actor.require("answer")
     limit(request, "collab_ai", 1)
     from app.services.suggestions import answers
-    return answers(db, project, actor, connection, question_id)
+    if targets and (question_id is not None or any(not value or len(value) > 64 for value in targets)):
+        raise HTTPException(422, "Choose a single question or a batch of questions.")
+    return answers(db, project, actor, connection, question_id, targets=targets)
 
 
 def personal_revisions(db, project, actor):

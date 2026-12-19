@@ -228,7 +228,7 @@ def workspace_payload(db: Session, p: Project) -> dict:
         elif batch.kind == "generate_plan":
             failure = "Plan synchronization failed. Your saved work is available. Retry when ready."
         elif batch.kind == "refresh_brief":
-            failure = "Your edit was saved, but the updated brief could not be validated. Retry the brief update."
+            failure = "Brief rebuild failed. Your saved brief is still available; retry when ready."
         elif batch.kind == "process_review":
             failure = "The client's submission is saved, but processing did not finish. Retry the saved operation."
         else:
